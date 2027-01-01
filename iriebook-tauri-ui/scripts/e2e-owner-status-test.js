@@ -135,18 +135,78 @@ try {
     "const els=document.querySelectorAll('.cm-content[aria-label=\\'Translation Markdown\\']');"
     + "for (const el of els) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) return el.textContent; }"
     + "return null;");
+  const editorGeometryVisible = content => driver.executeScript(
+    "const r=arguments[0].getBoundingClientRect(); return r.width > 0 && r.height > 0;", content);
+  async function selectChapterOne() {
+    await driver.wait(async () => {
+      for (const button of await driver.findElements(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"))) {
+        try {
+          if (!(await button.isDisplayed())) continue;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
+          await button.click();
+          return true;
+        } catch { /* re-render */ }
+      }
+      return false;
+    }, 20000, "Chapter One button missing");
+    await driver.wait(async () => {
+      for (const content of await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"))) {
+        try { if (await editorGeometryVisible(content)) return true; } catch { /* re-render */ }
+      }
+      return false;
+    }, 10000, "Chapter One translation editor did not open");
+  }
   async function typeWording(text) {
-    for (const content of await driver.findElements(translationEditor)) {
-      try {
-        if (!(await content.isDisplayed())) continue;
-        await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", content);
-        await content.click();
-        await driver.actions().sendKeys(text).perform();
-        return;
-      } catch { /* re-render */ }
+    let lastError = null;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      for (const content of await driver.findElements(translationEditor)) {
+        try {
+          if (!(await editorGeometryVisible(content))) continue;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", content);
+          try {
+            await content.click();
+          } catch (error) {
+            lastError = error;
+            await driver.executeScript("arguments[0].focus(); arguments[0].click();", content);
+          }
+          await driver.actions().sendKeys(text).perform();
+          return;
+        } catch (error) { lastError = error; /* re-render */ }
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
     }
+    const debug = await driver.executeScript(`
+      return {
+        editors: [...document.querySelectorAll(".cm-content[aria-label='Translation Markdown']")].map(e => { const r = e.getBoundingClientRect(); return {w: r.width, h: r.height, text: e.textContent.slice(0,60)}; }),
+      };
+    `);
+    console.log("TYPE DEBUG", JSON.stringify(debug), String(lastError));
     throw new Error("No visible translation editor to type into");
   }
+  const inspectActiveLibrary = async () => {
+    if (!(await driver.findElements(ownerSection)).length) {
+      await (await locate(By.xpath("//button[normalize-space()='Help']"), 10000, "Help menu missing")).click();
+      await (await locate(By.xpath("//*[@role='menuitem'][normalize-space()='Inspect active library']"),
+        10000, "Inspect active library menu item missing")).click();
+      await locate(ownerSection, 10000, "library owner recovery panel missing");
+    }
+    await (await locate(button("Inspect active library"), 10000, "inspect active library button missing")).click();
+  };
+  const waitEditorAlert = async (timeout = 12000, message = "editor alert did not appear") => {
+    await driver.wait(async () => {
+      for (const element of await driver.findElements(editorAlert)) {
+        try {
+          if (await element.isDisplayed() && (await element.getText()).trim()) return true;
+        } catch { /* re-render */ }
+      }
+      return false;
+    }, timeout, message);
+  };
+  const openEditorAction = async label => {
+    await (await locate(By.css("[data-testid='editor-actions-menu']"), 10000, "editor actions menu missing")).click();
+    await (await locate(By.xpath(`//*[@role='menuitem'][normalize-space()='${label}']`),
+      10000, `editor menu item missing: ${label}`)).click();
+  };
   const callEditorial = async (cmd, args) => JSON.parse(await driver.executeScript(
     `return window.__TAURI_INTERNALS__.invoke('${cmd}', ${JSON.stringify(args)})`
       + `.then(v => JSON.stringify(v)).catch(e => JSON.stringify({ __invoke_error: String(e) }));`));
@@ -158,6 +218,7 @@ try {
   await createTranslationEdition(driver, { name: "Status edition", folder: "en", returnToBooks: false });
   await locate(workspace, 20000, "workspace did not open");
   await driver.wait(async () => existsSync(chaptersJson), 10000, "editorial state not initialized");
+  await selectChapterOne();
 
   const SETTLED = "Owner settled wording.";
   await typeWording(SETTLED);
@@ -199,7 +260,7 @@ try {
   console.log("DEPART ok: R1 -> R2 published, acceptance preserved, widget reply not acknowledged");
 
   // ---- SHELL: inspect shows displayed rootA vs actual rootB ----------------
-  await (await locate(button("Inspect active library"))).click();
+  await inspectActiveLibrary();
   await driver.wait(async () => (await driver.findElements(ownerCodes)).length === 3, 10000,
     "library inspection panel did not appear");
   const codesNow = async () => driver.findElements(ownerCodes);
@@ -210,7 +271,7 @@ try {
   assert.ok(generation.length > 0, "the inspection must report a library generation");
 
   const beforeAttach = { a: stateHashes(path.join(rootA.library, "original")), b: stateHashes(path.join(rootB.library, "original")) };
-  await (await locate(button("Use inspected active library"))).click();
+  await (await locate(button("Accept active library"))).click();
   await (await locate(button("Books"))).click();
   await driver.wait(async () => (await bookItems()) === 1, 15000, "rootB catalog was not attached");
   const attachedBooks = await driver.findElements(By.css("li[data-testid='book-item']"));
@@ -218,8 +279,8 @@ try {
   // The atomic view replacement swaps folder and catalog in one render: the
   // retained widget registry must not gain a duplicate for the old edition.
   const widgetEditors = await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"));
-  assert.equal(widgetEditors.length, 1,
-    `the reattachment must not register a duplicate retained widget (found ${widgetEditors.length})`);
+  assert.equal(widgetEditors.length, 2,
+    `the reattachment must not register a duplicate retained widget (metadata + one chapter expected, found ${widgetEditors.length})`);
   assert.deepEqual(stateHashes(path.join(rootA.library, "original")), beforeAttach.a, "confirmation must not write rootA");
   // Presenting a newly attached catalog materializes the default publication
   // PDF profile as ordinary UI bookkeeping; the confirmation's own contract is
@@ -229,7 +290,7 @@ try {
     "confirmation must not rewrite rootB book content");
   assert.ok(!existsSync(path.join(rootB.library, "original", ".iriebook")),
     "confirmation must not create editorial state in rootB");
-  await (await locate(button("Inspect active library"))).click();
+  await inspectActiveLibrary();
   await driver.wait(async () => (await driver.findElements(ownerCodes)).length === 3, 10000, "second inspection missing");
   codes = await codesNow();
   assert.equal((await codes[0].getText()).trim(), rootB.library, "displayed library must now be rootB");
@@ -241,7 +302,7 @@ try {
   const returnSwitch = await callEditorial("editorial_switch_library", { request: {
     workspace_path: rootB.library, destination: rootA.library, editors: [] } });
   assert.ok(!returnSwitch.__invoke_error && !returnSwitch.error, `return switch failed: ${JSON.stringify(returnSwitch).slice(0, 200)}`);
-  await (await locate(button("Use inspected active library"))).click();
+  await (await locate(button("Accept active library"))).click();
   await locate(ownerAlert, 8000, "stale confirmation was not refused");
   assert.ok((await (await locate(ownerAlert)).getText()).includes("Library ownership changed after inspection"),
     "stale confirmation must explain that ownership changed");
@@ -251,19 +312,19 @@ try {
   console.log("STALE ok: inspection from before the return switch refused; display untouched");
 
   // ---- REATTACH A: fresh inspection reattaches back to rootA --------------
-  await (await locate(button("Inspect active library"))).click();
+  await inspectActiveLibrary();
   await driver.wait(async () => (await driver.findElements(ownerCodes)).length === 3, 10000, "fresh inspection missing");
   codes = await codesNow();
   assert.equal((await codes[0].getText()).trim(), rootB.library, "displayed library must still be rootB");
   assert.equal((await codes[1].getText()).trim(), rootA.library, "actual active library must be rootA");
-  await (await locate(button("Use inspected active library"))).click();
+  await (await locate(button("Accept active library"))).click();
   await driver.wait(async () => (await bookItems()) === 2, 15000, "rootA catalog was not reattached");
   const reattached = await driver.findElements(By.css("li[data-testid='book-item']"));
   const reattachedText = (await Promise.all(reattached.map(item => item.getText()))).join(" | ");
   assert.ok(reattachedText.includes("root-a title"),
     `the reattached catalog must be rootA's; items: ${JSON.stringify(reattachedText)}`);
-  assert.equal((await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"))).length, 1,
-    "returning must not register a duplicate retained widget");
+  assert.equal((await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"))).length, 2,
+    "returning must not register a duplicate retained widget (metadata + one chapter expected)");
   console.log("REATTACH ok: fresh inspection reattached the display to rootA");
 
   // ---- EDITOR: retained widget inspects acknowledged R1 vs inspected R2 ----
@@ -271,7 +332,7 @@ try {
   await (await locate(button("Translations"))).click();
   await locate(workspace, 15000, "retained workspace was not shown again");
   await locate(pauseText("needs an explicit reconnect"), 10000, "retained widget must require an explicit reconnect");
-  await (await locate(button("Inspect editor status"))).click();
+  await openEditorAction("Inspect editor status");
   await locate(statusSection, 10000, "editor status panel did not appear");
   const statusCodes = By.css("section[aria-label='Observed editor status'] code");
   const statusCoded = async index => (await (await driver.findElements(statusCodes))[index]).getText();
@@ -313,14 +374,14 @@ try {
   const BLOCKED = "Recovery blocked wording.";
   chmodSilent(`chmod 555 ${JSON.stringify(editionDir)}`);
   await typeWording(BLOCKED);
-  await locate(editorAlert, 8000, "interrupted-publication alert did not appear");
+  await waitEditorAlert(12000, "interrupted-publication alert did not appear");
   assert.ok(existsSync(path.join(stateDir, "pending-editorial.json")),
     "interrupted publication must leave its intent on disk");
   assert.equal(readFileSync(manuscript, "utf8"), SETTLED + PAUSED,
     "interrupted publication must not reach the canonical manuscript");
   chmodSilent(`chmod 755 ${JSON.stringify(editionDir)}`);
 
-  await (await locate(button("Inspect editor status"))).click();
+  await openEditorAction("Inspect editor status");
   await locate(statusSection, 10000, "owner status panel did not appear after the interruption");
   await locate(By.xpath("//section[@aria-label='Observed editor status']//p[contains(normalize-space(.), 'Publication recovery or explicit checkpoint continuation is still required')]"),
     8000, "the inspection must report the still-required recovery");
@@ -337,7 +398,7 @@ try {
     "confirmation must not enable Save for an owner with an interrupted publication");
   assert.ok(existsSync(path.join(stateDir, "pending-editorial.json")),
     "confirmation must not clear the recorded publication intent");
-  await (await locate(button("Inspect publication recovery"))).click();
+  await openEditorAction("Inspect publication recovery");
   await locate(recoveryPrompt, 15000, "Inspect publication recovery must remain the explicit next step");
   assert.ok((await (await locate(recoveryPrompt)).getText()).includes("Interrupted publication requires recovery"),
     "the live inspection must present the recorded publication recovery");

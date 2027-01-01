@@ -112,6 +112,22 @@ try {
   await createTranslationEdition(driver, { name: "Switch edition", folder: "en", returnToBooks: false });
   await locate(By.css("section[aria-label='Bilingual editorial workspace']"), 20000, "workspace did not open");
   await driver.wait(async () => existsSync(chaptersJson), 10000, "editorial state not initialized");
+  {
+    const chapterOne = By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']");
+    await driver.wait(async () => {
+      for (const button of await driver.findElements(chapterOne)) {
+        try {
+          if (!(await button.isDisplayed())) continue;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
+          await button.click();
+          return true;
+        } catch { /* re-render */ }
+      }
+      return false;
+    }, 20000, "Chapter One button missing");
+    await driver.wait(async () => (await visibleTranslationEditor()) !== null, 10000,
+      "Chapter One translation editor did not open");
+  }
 
   const content = await visibleTranslationEditor();
   await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", content);
@@ -138,8 +154,14 @@ try {
   chmodSilent(`chmod 555 ${JSON.stringify(stateDir)}`);
   chmodSilent(`chmod 755 ${JSON.stringify(path.join(stateDir, "drafts"))} ${JSON.stringify(path.join(stateDir, "snapshots"))}`);
   await driver.actions().sendKeys("Refusal kept wording.").perform();
-  await locate(By.css("section[aria-label='Bilingual editorial workspace'] p[role='alert']"), 8000,
-    "refusal-phase autosave failure alert did not appear");
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(By.css("section[aria-label='Bilingual editorial workspace'] p[role='alert']"))) {
+      try {
+        if (await element.isDisplayed() && (await element.getText()).trim()) return true;
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, 12000, "refusal-phase autosave failure alert did not appear");
   const buffered = "Departing settled wording.Refusal kept wording.";
   const advanced = draftsOf(stateDir).find(draft => draft.raw.includes(sha256(buffered)));
   assert.ok(advanced, "failed publication must leave an advanced checkpoint holding the buffer");

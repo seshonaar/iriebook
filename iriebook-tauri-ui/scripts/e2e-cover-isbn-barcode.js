@@ -131,7 +131,7 @@ const PROFILES = {
 
 const METADATA_ISBN = "978-0-306-40615-7";
 const PROFILE_ISBN = "978-0-00-000000-2";
-const PROFILE_ISBN_CHANGED = "978-0-00-000000-9";
+const PROFILE_ISBN_CHANGED = "978-0-00-000001-9";
 const PROFILE_ISBN_INVALID = "978-0-00-000000-0";
 
 const BOOKS = [
@@ -886,8 +886,8 @@ try {
   assertDecodes("both_isbn/bookbite changed",
     rasterize(books.both_isbn.exportPdf("bookbite"), 300,
       path.join(temp, "both-isbn-bookbite-changed-300")),
-    "9780000000009");
-  console.log("[EVIDENCE] profile freshness: edit -> out_of_date -> new decode 9780000000009");
+    "9780000000019");
+  console.log("[EVIDENCE] profile freshness: edit -> out_of_date -> new decode 9780000000019");
 
   await reloadPanel(driver, "draft_2_digital");
   await waitFor(driver, async () =>

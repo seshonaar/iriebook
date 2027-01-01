@@ -53,15 +53,30 @@ function seed(library) {
 
   const coverDir = path.join(book, ".iriebook", "covers");
   mkdirSync(coverDir, { recursive: true });
-  copyFileSync(path.join(fixtureDir, "E2E.designcraft"), path.join(coverDir, "template.designcraft"));
-  const sha = createHash("sha256").update(readFileSync(path.join(coverDir, "template.designcraft"))).digest("hex");
+  const designsDir = path.join(library, "designs");
+  mkdirSync(designsDir, { recursive: true });
+  const template = path.join(fixtureDir, "E2E.designcraft");
+  assert.ok(existsSync(template), `fixture template missing: ${template}`);
+  const designPath = path.join(designsDir, "E2E.designcraft");
+  copyFileSync(template, designPath);
+  const sha = createHash("sha256").update(readFileSync(designPath)).digest("hex");
+  const printSetup = { binding: "perfect_bound", printer: "Synthetic printer", interior_paper: "Cream 80",
+    cover_stock: "Matte 300", cover_finish: "Matte", trim_mm: { width: 152.4, height: 228.6 },
+    bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 }, fold_safety_mm: 5.0,
+    minimum_spine_lettering_mm: 6.35, spine: { kind: "given", width_mm: 19.05 } };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify({
-    format: "iriebook-designcraft-cover", version: 1,
-    template: { path: ".iriebook/covers/template.designcraft", sha256: sha },
-    print_setup: { binding: "perfect_bound", printer: "Synthetic printer", interior_paper: "Cream 80",
-      cover_stock: "Matte 300", cover_finish: "Matte", trim_mm: { width: 152.4, height: 228.6 },
-      bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 }, fold_safety_mm: 5.0,
-      minimum_spine_lettering_mm: 6.35, spine: { kind: "given", width_mm: 19.05 } },
+    format: "iriebook-designcraft-cover", version: 2,
+    design: { name: "E2E", sha256: sha },
+    print_setup: printSetup,
+    interior_page_count: null,
+    last_export: null,
+    pdf_profiles: {
+      draft_2_digital: {
+        print_setup: { ...printSetup, trim_mm: { width: 139.7, height: 215.9 } },
+        interior_page_count: null,
+        last_export: null,
+      },
+    },
   }, null, 2));
   return { book, manuscript: path.join(book, "novel.md"), cover: path.join(book, "cover.jpg"),
     sentinel: path.join(profileDir, "printcover.jpg"), coverDir };
@@ -149,5 +164,6 @@ try {
 
   console.log(`PASS: narrow adoption-only rerun; fixtures at ${scratch}`);
 } finally {
+  try { if (driver) await driver.quit(); } catch { /* gone */ }
   for (const child of owned.reverse()) { try { child.kill("SIGTERM"); } catch { /* gone */ } }
 }

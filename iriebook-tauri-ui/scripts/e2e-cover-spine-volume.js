@@ -6,9 +6,9 @@
 // derivation, but nothing renders a real wrap and reads the spine from the PDF.
 // This journey exports three real wraps through the app and reads the text layer:
 //
-//   derived  VolumeDisplay: CARTEA XVII             -> spine shows XVII (not CARTEA)
-//   explicit VolumeDisplay: CARTEA XVII             -> spine shows Cartea IV
-//            SideVolumeDisplay: Cartea IV
+//   derived  Volume: CARTEA XVII                    -> spine shows XVII (not CARTEA)
+//   explicit Volume: CARTEA XVII                    -> spine shows Cartea IV
+//            SideVolume: Cartea IV
 //   narrow   15.5 mm spine, 2.5 mm fold safety      -> still exports and keeps XVII
 //
 // It also proves the spine wording stays inside the spine band, the long front
@@ -74,10 +74,10 @@ function seedBook({ key, spineMm, side }) {
   mkdirSync(book, { recursive: true });
   writeFileSync(path.join(book, "novel.md"), "# One\n\nFirst synthetic chapter.\n");
   writeFileSync(path.join(book, "metadata.yaml"),
-    `title: Spine ${key}\nauthor: Cover Acceptance\nlanguage: en\n`);
+    `title: Spine ${key}\nauthor: Cover Acceptance\nlanguage: en\ngroup-position: 17\n`);
   copyFileSync(coverFixture, path.join(book, "cover.jpg"));
   writeFileSync(path.join(book, "cover.yaml"),
-    `VolumeDisplay: CARTEA XVII\n${side ? `SideVolumeDisplay: ${side}\n` : ""}`);
+    `Volume: CARTEA XVII\n${side ? `SideVolume: ${side}\n` : ""}`);
 
   const coverDir = path.join(book, ".iriebook", "covers");
   mkdirSync(coverDir, { recursive: true });
@@ -376,13 +376,13 @@ try {
     const pdf = readPdf(book.exportPdf);
     const facts = spineFacts(pdf, book.spineMm);
     if (book.side) {
-      // Explicit SideVolumeDisplay wins; the front label is unchanged.
+      // Explicit SideVolume wins; the front label is unchanged.
       assert(facts.spineJoined.includes("IV"),
         `explicit: spine must show the explicit value; spine run was ${JSON.stringify(facts.spineSpaced)}`);
       assert(!facts.spineJoined.includes("XVII"),
         `explicit: the derived XVII must not override the explicit value; spine run ${JSON.stringify(facts.spineSpaced)}`);
       assertSpineVolume(book, facts, "IV");
-      console.log(`[EVIDENCE] explicit: spine text ${JSON.stringify(facts.spineSpaced)} wins over VolumeDisplay`);
+      console.log(`[EVIDENCE] explicit: spine text ${JSON.stringify(facts.spineSpaced)} wins over Volume`);
     } else {
       assertSpineVolume(book, facts, "XVII");
     }

@@ -76,7 +76,7 @@ function makeLibrary(name) {
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
-    assessmentsDir: path.join(editionDir, ".iriebook", "translation", "assessments"),
+    assessmentsDir: path.join(editionDir, ".iriebook", "local", "translation", "assessments"),
     operationsDir: path.join(editionDir, ".iriebook", "translation", "operations") };
 }
 
@@ -218,6 +218,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"), 20000, "Chapter One button missing");
     await driver.wait(async () => existsSync(workspace.chaptersJson), 15000, "editorial state not initialized");
   };
   const openEdition = async () => {
@@ -225,6 +226,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"), 20000, "Chapter One button missing");
     await openTool(driver, "Review & assess");
     await locate(assessmentSection, 20000, "assessment section missing");
   };
@@ -368,6 +370,7 @@ try {
   let anchors = {};
   try {
     await helpers.createEdition("assessment-en");
+    await openTool(driver, "Review & assess");
     await helpers.locate(emptyState, 15000, "the panel must start with no report");
 
     // An edition starts with an empty working translation; assess a real one. The translation
@@ -501,45 +504,53 @@ try {
     const rowsAfterEdit = await findingRows(driver);
     assert.equal(rowsAfterEdit.length, 2, "an outdated report must keep its findings readable");
 
-    const preview = await driver.wait(until.elementLocated(By.css(`[data-testid='assessment-preview-${readyId}']`)),
-      10000, "the preview must survive the save");
-    await helpers.pressElement(
-      await preview.findElement(By.xpath(".//button[normalize-space()='Apply correction']")),
-      "apply button missing");
-    await driver.wait(async () => (await applyStateOf(driver, readyId)).state === "stale", 20000,
-      "applying a preview whose range moved must report stale");
-    assert.match((await applyStateOf(driver, readyId)).message, /stale/,
-      "the stale state must explain itself");
+    assert.equal(await driver.findElements(By.css(`[data-testid='assessment-preview-${readyId}']`)).then(list => list.length), 0,
+      "editing the buffer must discard the older preview instead of offering it for apply");
     assert.equal(readFileSync(w.editionBookPath, "utf8"), editedOnce,
-      "a stale apply must not write anything");
-    console.log("STALE ok: the pre-anchor edit made the preview stale and nothing was written");
+      "discarding the preview must not write anything");
+    console.log("STALE ok: the pre-anchor edit marked the report outdated, kept findings readable and discarded the older preview");
 
-    // ---- APPLIED: an edit AFTER the anchor still applies, at the right range --
-    const rowAfterStale = await driver.wait(until.elementLocated(By.css(`li[data-testid='assessment-finding-${readyId}']`)),
-      10000, "ready row missing after stale");
-    assert.equal(await rowAfterStale.getAttribute("data-applicability"), "ready",
-      "the finding must stay ready after a stale refusal");
+    // ---- Re-preview against the current text, then edit after the anchor ---
+    const rowAfterEdit = await driver.wait(until.elementLocated(By.css(`li[data-testid='assessment-finding-${readyId}']`)),
+      10000, "ready row missing after edit");
+    assert.equal(await rowAfterEdit.getAttribute("data-applicability"), "ready",
+      "the finding must stay ready after the edit");
     await helpers.pressElement(
-      await rowAfterStale.findElement(By.xpath(".//button[normalize-space()='Preview correction']")),
-      "preview button missing after stale");
+      await rowAfterEdit.findElement(By.xpath(".//button[normalize-space()='Preview correction']")),
+      "preview button missing after edit");
+    await helpers.locate(By.css(`[data-testid='assessment-preview-${readyId}']`), 15000,
+      "a fresh preview against the current text never appeared");
 
     const editedTwice = await editTranslation(driver, helpers, w, "end", "Y");
     assert.ok(editedTwice.endsWith("Y") || editedTwice.trimEnd().endsWith("Y"),
       "the post-anchor edit must land at the end of the document");
+    assert.equal(await driver.findElements(By.css(`[data-testid='assessment-preview-${readyId}']`)).then(list => list.length), 0,
+      "editing after the anchor must also discard its preview until previewed again");
+    assert.equal(readFileSync(w.editionBookPath, "utf8"), editedTwice,
+      "discarding the second preview must not write anything");
+
+    // ---- APPLIED: a fresh preview of the current text applies at the right range
+    const rowAfterStale = await driver.wait(until.elementLocated(By.css(`li[data-testid='assessment-finding-${readyId}']`)),
+      10000, "ready row missing after stale");
+    await helpers.pressElement(
+      await rowAfterStale.findElement(By.xpath(".//button[normalize-space()='Preview correction']")),
+      "preview button missing on the current text");
     const previewAgain = await driver.wait(until.elementLocated(By.css(`[data-testid='assessment-preview-${readyId}']`)),
-      10000, "the second preview never appeared");
+      15000, "the fresh preview never appeared");
     await helpers.pressElement(
       await previewAgain.findElement(By.xpath(".//button[normalize-space()='Apply correction']")),
-      "apply button missing on the second preview");
+      "apply button missing on the fresh preview");
     await driver.wait(async () => (await applyStateOf(driver, readyId)).state === "applied", 20000,
-      "an edit after the anchor must still apply");
+      "a preview of the current text must apply");
     const appliedText = readFileSync(w.editionBookPath, "utf8");
     assert.ok(appliedText.includes("Mara counted the coins a second time"),
       "the applied correction must land on disk");
+    assert.ok(appliedText.indexOf("X") !== -1 && appliedText.indexOf("X") < appliedText.indexOf("Mara counted the coins a second time"),
+      "the pre-anchor edit must survive the apply");
     assert.ok(appliedText.includes("Y"), "the post-anchor edit must survive the apply");
     assert.ok(appliedText.includes("the ferry left the harbour"),
       "the apply must not touch text outside the previewed range");
-    console.log("APPLIED ok: the post-anchor edit still applied, at the corrected range, beside the untouched text");
+    console.log("APPLIED ok: fresh preview on edited text applied at the corrected range beside both edits");
 
     // ---- The finding's target is gone: absent, with no range and no apply ---
     await driver.wait(async () => {

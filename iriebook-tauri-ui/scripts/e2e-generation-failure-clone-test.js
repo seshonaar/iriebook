@@ -49,8 +49,8 @@ function start(binary, args, options = {}) {
   owned.push(child);
   return child;
 }
-function git(args, cwd) {
-  return execSync(`git ${args}`, { cwd, encoding: "utf8" }).trim();
+function git(args, cwd, extraEnv = {}) {
+  return execSync(`git ${args}`, { cwd, encoding: "utf8", env: { ...process.env, ...extraEnv } }).trim();
 }
 
 /**
@@ -78,13 +78,24 @@ function makeLibrary(name, paragraphCount = 40) {
   git(`init --bare -b main ${JSON.stringify(bare)}`, library);
   git("add -A", library);
   git('commit -m "Initial library state"', library);
-  git(`remote add origin ${JSON.stringify(bare)}`, library);
-  git("push -q origin main", library);
+  // Exercise the GitHub-remote Save path while child Git transports resolve to
+  // the local bare origin through one-command environment URL rewrites.
+  const remoteUrl = `https://github.com/e2e/${name}.git`;
+  const tokenizedUrl = `https://e2e-generation-token@github.com/e2e/${name}.git`;
+  const bareUrl = `file://${bare}`;
+  const rewriteEnv = {
+    GIT_CONFIG_PARAMETERS: [
+      `'url.${bareUrl}.insteadOf'='${remoteUrl}'`,
+      `'url.${bareUrl}.insteadOf'='${tokenizedUrl}'`,
+    ].join(" "),
+  };
+  git(`remote add origin ${JSON.stringify(remoteUrl)}`, library);
+  git("push -q -u origin main", library, rewriteEnv);
   const editionDir = path.join(originalDir, "translations", "en");
-  return { library, bare, originalDir, editionDir,
+  return { library, bare, remoteUrl, rewriteEnv, originalDir, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
-    operationsDir: path.join(editionDir, ".iriebook", "translation", "operations") };
+    operationsDir: path.join(editionDir, ".iriebook", "local", "translation", "operations") };
 }
 
 const generationSection = By.css("[data-testid='generation-section']");
@@ -130,7 +141,9 @@ function locatorHelpers(driver, workspace, connectionsFile) {
         `control never became enabled: ${loc}`);
       await element.click();
     } catch (error) {
-      if (error.name !== "ElementNotInteractableError") throw error;
+      if (!String(error.name).includes("ElementNotInteractable")
+        && !String(error.name).includes("ElementClickIntercepted")) throw error;
+      await settleToasts().catch(() => {});
       await driver.executeScript("arguments[0].click();", element);
     }
   };
@@ -197,6 +210,11 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     const values = await dl.findElements(By.css("dd"));
     const out = {};
     for (let i = 0; i < pairs.length; i++) out[(await pairs[i].getText()).trim()] = (await values[i].getText()).trim();
+    const using = await dl.findElements(By.css("p"));
+    for (const line of using) {
+      const match = (await line.getText()).trim().match(/^Using\s+(.+?)\s+·\s+(.+)$/);
+      if (match) { out.Provider = match[1].trim(); out.Model = match[2].trim(); break; }
+    }
     return out;
   };
   const batches = async () => {
@@ -220,6 +238,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"), 20000, "Chapter One button missing");
     await openTool(driver, "Translate");
     await driver.wait(async () => existsSync(workspace.chaptersJson), 15000, "editorial state not initialized");
   };
@@ -228,6 +247,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"), 20000, "Chapter One button missing");
     await openTool(driver, "Translate");
     await locate(generationSection, 20000, "generation section missing");
   };
@@ -276,8 +296,14 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     }, 15000, `the backend never recorded ${name} as the translator role`);
     await closeConnections();
   };
-  const selectedTranslator = () => driver.executeScript(
-    "return arguments[0].selectedOptions[0]?.textContent?.trim() ?? null", driver.findElement(translatorRole));
+  const selectedTranslator = async () => {
+    await openConnections();
+    const select = await locate(translatorRole, 15000, "translator role select missing");
+    const label = await driver.executeScript(
+      "return arguments[0].selectedOptions[0]?.textContent?.trim() ?? null", select);
+    await closeConnections();
+    return label;
+  };
   const storeGitHubToken = async () => {
     const result = await driver.executeScript(
       "return window.__TAURI_INTERNALS__.invoke('github_store_token', { token: 'e2e-generation-token' }).then(v => 'stored:' + JSON.stringify(v)).catch(e => 'failed:' + e);");
@@ -298,8 +324,8 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     createEdition, openEdition, openConnections, addConnection, assignTranslator, selectedTranslator, storeGitHubToken, saveToGitHub };
 }
 
-async function bootSession(driverPort, workspacePath, sessionName) {
-  const sessionEnv = { ...env,
+async function bootSession(driverPort, workspacePath, sessionName, extraEnv = {}) {
+  const sessionEnv = { ...env, ...extraEnv,
     XDG_CONFIG_HOME: path.join(scratch, `config-${sessionName}`),
     XDG_DATA_HOME: path.join(scratch, `data-${sessionName}`),
     IRIEBOOK_WORKSPACE: workspacePath };
@@ -340,9 +366,10 @@ try {
 
   const w = makeLibrary("generation-clone");
   const connectionsFile = () => path.join(scratch, "data-gen", "iriebook", "connections", "connections.json");
-  let driver = await bootSession(port, w.library, "gen");
+  let driver = await bootSession(port, w.library, "gen", w.rewriteEnv);
   let helpers = locatorHelpers(driver, w, connectionsFile);
   let failedRaw;
+  let failedId;
   let failedTotal = 0;
   let completedBatch;
   try {
@@ -375,24 +402,25 @@ try {
       "batches after the failure must remain planned");
     assert.ok(failedRecord.record.batches[0].outcome.output, "the completed batch must keep its output snapshot");
     failedRaw = failedRecord.raw;
+    failedId = failedRecord.id;
     failedTotal = failedRecord.record.batches.length;
     completedBatch = failedRecord.record.batches[0].outcome;
     console.log(`FAIL ok: ${summary.Batches} batches, ${failedRecord.id} stopped with batch 0 completed and batch 1 failed`);
 
-    // ---- Commit the attempt so it travels with the repository -------------
+    // ---- Commit the portable edition state and push ------------------------
     await helpers.storeGitHubToken();
     await helpers.saveToGitHub("E2E generation midway failure");
     assert.equal(git("status --porcelain", w.library), "", "Save to GitHub must leave a clean tree");
     assert.equal(git("rev-parse HEAD", w.library), git(`--git-dir=${JSON.stringify(w.bare)} rev-parse main`),
-      "the attempt commit must be pushed to the origin");
-    console.log("COMMIT ok: the failed attempt is committed and pushed, so it is repository history");
+      "the portable state commit must be pushed to the origin");
+    console.log("COMMIT ok: portable state committed and pushed; operation history remains machine-local");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
-  // ---- Clone the origin and open the clone in a fresh process -------------
+  // ---- Clone the origin: local operation history must not travel ----------
   const cloneDir = path.join(scratch, "generation-clone-copy");
   git(`clone -q ${JSON.stringify(w.bare)} ${JSON.stringify(cloneDir)}`, scratch);
   const clone = {
@@ -401,48 +429,65 @@ try {
     editionDir: path.join(cloneDir, "original", "translations", "en"),
     editionBookPath: path.join(cloneDir, "original", "translations", "en", "manuscript.md"),
     chaptersJson: path.join(cloneDir, "original", "translations", "en", ".iriebook", "translation", "chapters.json"),
-    operationsDir: path.join(cloneDir, "original", "translations", "en", ".iriebook", "translation", "operations"),
+    operationsDir: path.join(cloneDir, "original", "translations", "en", ".iriebook", "local", "translation", "operations"),
   };
-  const clonedRecord = only(operationsOf(clone), "the clone must carry the attempt record");
-  assert.equal(clonedRecord.id, only(operationsOf(w), "original attempt missing").id,
-    "the attempt identity must travel with the clone");
-  assert.equal(clonedRecord.raw, failedRaw, "the clone must carry the identical record");
-  console.log("CLONE ok: the attempt and its outputs travelled with the repository, identical by identity");
+  assert.ok(existsSync(clone.editionBookPath), "the clone must carry the portable edition state");
+  assert.equal(operationsOf(clone).length, 0,
+    "machine-local operation history must not travel through Git");
+  assert.ok(!existsSync(clone.operationsDir),
+    "the clone must not inherit the original machine's local operation directory");
+  console.log("CLONE ok: portable state cloned while local operation history stayed on the original machine");
 
   driver = await bootSession(port + 2, clone.library, "gen");
   helpers = locatorHelpers(driver, clone, connectionsFile);
-  let resumedRaw;
   try {
     await helpers.openEdition();
     assert.equal(await helpers.selectedTranslator(), "Offline fail-2",
       "the clone must open with the translator role this machine already has");
+    assert.equal(await helpers.text(generationStatus), null,
+      "a clone without local history must show no attempt");
+    assert.equal((await driver.findElements(resumeButton)).length, 0,
+      "a clone must not offer to resume history that stayed on the original machine");
+    assert.equal(operationsOf(clone).length, 0, "opening the clone must not fabricate local operations");
+    console.log("CLONE OPEN ok: cloned portable edition has no local attempts and does not resume local-only history");
+  } finally {
+    try { await driver.quit(); } catch { /* gone */ }
+    driver = null;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+
+  // ---- Resume only the missing work from the original local history --------
+  // The provider fails on the SECOND call of every run, so each resume advances by one
+  // batch: call 1 is the first missing batch, call 2 fails. A resume that had re-sent
+  // the finished batch would fail on the batch after it instead, so the progress per
+  // round is itself the proof of scope.
+  driver = await bootSession(port + 4, w.library, "gen", w.rewriteEnv);
+  helpers = locatorHelpers(driver, w, connectionsFile);
+  let resumed = only(operationsOf(w), "original attempt missing");
+  let resumedRaw;
+  try {
+    await helpers.openEdition();
     await helpers.awaitStatus("Incomplete");
     assert.equal(await helpers.text(generationStatus), "Incomplete",
-      "the cloned attempt must show its durable incomplete state");
+      "the original attempt must show its durable incomplete state");
     assert.equal(await helpers.text(generationProgress), `1 of ${failedTotal} batches completed`,
-      "the cloned attempt must show its durable progress");
+      "the original attempt must show its durable progress");
     assert.deepEqual((await helpers.batches()).map(batch => batch.state),
       ["completed", "failed", ...Array(failedTotal - 2).fill("planned")],
-      "the cloned attempt must show its durable batch states");
+      "the original attempt must show its durable batch states");
 
-    // ---- Resume only the missing work, inside the clone -------------------
-    // The provider fails on the SECOND call of every run, so each resume advances by one
-    // batch: call 1 is the first missing batch, call 2 fails. A resume that had re-sent
-    // the finished batch would fail on the batch after it instead, so the progress per
-    // round is itself the proof of scope.
     const total = failedTotal;
     let rounds = 0;
     let lastCompleted = 1;
-    let resumed = clonedRecord;
     while (resumed.record.status !== "completed") {
       rounds += 1;
       assert.ok(rounds <= total, "a resume must make progress, so this cannot loop forever");
-      const beforeRound = only(operationsOf(clone), "the operation is missing").record;
+      const beforeRound = only(operationsOf(w), "the operation is missing").record;
       await helpers.press(resumeButton, 15000, `the incomplete attempt must offer Resume (round ${rounds})`);
       // A click can land on an auto-dismissing toast overlay and vanish silently. Verify an
       // observable effect before waiting on the verdict, and press again once if there is none.
       const dispatched = await driver.wait(async () => {
-        const now = only(operationsOf(clone), "the operation is missing").record;
+        const now = only(operationsOf(w), "the operation is missing").record;
         return now.status !== beforeRound.status
           || now.batches.filter(batch => batch.outcome.state === "completed").length
             > beforeRound.batches.filter(batch => batch.outcome.state === "completed").length
@@ -457,7 +502,7 @@ try {
         const value = await helpers.text(generationOutcome);
         return value === "Completed" || value === "Incomplete" ? value : false;
       }, 90000, `round ${rounds} must report a verdict`);
-      resumed = only(operationsOf(clone), "the resume must not create another operation");
+      resumed = only(operationsOf(w), "the resume must not create another operation");
       assert.deepEqual(resumed.record.batches[0].outcome, completedBatch,
         "the finished batch must stay byte-identical - it was never re-dispatched");
       const completedNow = resumed.record.batches.filter(batch => batch.outcome.state === "completed").length;
@@ -474,7 +519,7 @@ try {
     assert.ok((await helpers.batches()).every(batch => batch.state === "completed"),
       "every batch must be completed after the resumes");
 
-    assert.equal(resumed.id, clonedRecord.id, "the resume must continue the same attempt");
+    assert.equal(resumed.id, failedId, "the resume must continue the same attempt");
     assert.equal(resumed.record.status, "completed", "the resumed attempt must be durably complete");
     assert.deepEqual(resumed.record.batches[0].outcome, completedBatch,
       "the finished batch must be byte-identical - it was not re-dispatched");
@@ -488,20 +533,19 @@ try {
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
-  // ---- The original library is untouched, and a reopen re-runs nothing ----
-  assert.equal(only(operationsOf(w), "original attempt missing").raw, failedRaw,
-    "resuming inside the clone must not touch the original library's record");
-  driver = await bootSession(port + 4, clone.library, "gen");
-  helpers = locatorHelpers(driver, clone, connectionsFile);
+  // ---- The clone stayed untouched, and reopening re-runs nothing ----------
+  assert.equal(operationsOf(clone).length, 0, "resuming the original must not write operation history into the clone");
+  driver = await bootSession(port + 4, w.library, "gen", w.rewriteEnv);
+  helpers = locatorHelpers(driver, w, connectionsFile);
   try {
     await helpers.openEdition();
     await helpers.awaitStatus("Completed");
-    assert.equal(await helpers.text(generationStatus), "Completed", "the reopened clone must show the completed attempt");
+    assert.equal(await helpers.text(generationStatus), "Completed", "the reopened original must show the completed attempt");
     assert.equal(await helpers.text(generationProgress), `${failedTotal} of ${failedTotal} batches completed`,
-      "the reopened clone must show every batch completed");
-    assert.equal(only(operationsOf(clone), "reopen must not create an operation").raw, resumedRaw,
+      "the reopened original must show every batch completed");
+    assert.equal(only(operationsOf(w), "reopen must not create an operation").raw, resumedRaw,
       "reopening must not rewrite or re-run the completed record");
-    console.log("REOPEN ok: the completed clone record is byte-identical after a fresh process; nothing was re-run");
+    console.log("REOPEN ok: the completed record is byte-identical after a fresh process; nothing was re-run");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
@@ -540,8 +584,11 @@ try {
     const rejectedBatch = rejected.record.batches[0].outcome;
     assert.equal(rejectedBatch.state, "failed", "a structurally rejected answer is a recorded failure");
     assert.ok(rejectedBatch.output, "the rejected output must be retained as evidence");
-    const retained = path.join(m.editionDir, ".iriebook", "translation", "snapshots", `${rejectedBatch.output}.md`);
-    assert.ok(existsSync(retained) && readFileSync(retained, "utf8").trim().length > 0,
+    const retained = [
+      path.join(m.editionDir, ".iriebook", "translation", "snapshots", `${rejectedBatch.output}.md`),
+      path.join(m.editionDir, ".iriebook", "local", "translation", "snapshots", `${rejectedBatch.output}.md`),
+    ].find(file => existsSync(file));
+    assert.ok(retained && readFileSync(retained, "utf8").trim().length > 0,
       "the retained output must exist on disk");
     console.log(`MALFORMED ok: the unattributable answer stayed rejected (status ${rejected.record.status}) with its output retained, never completed`);
   } finally {

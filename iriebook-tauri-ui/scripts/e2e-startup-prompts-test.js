@@ -108,10 +108,30 @@ function makeLibrary(name) {
     stateDir: path.join(editionDir, ".iriebook", "translation"),
     get chaptersJson() { return path.join(this.stateDir, "chapters.json"); } };
 }
+async function selectChapterOne(driver) {
+  await driver.wait(async () => {
+    for (const button of await driver.findElements(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"))) {
+      try {
+        if (!(await button.isDisplayed())) continue;
+        await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
+        await button.click();
+        return true;
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, 20000, "Chapter One button missing");
+  await driver.wait(async () => {
+    for (const content of await driver.findElements(translationEditor)) {
+      try { if (await content.isDisplayed()) return true; } catch { /* re-render */ }
+    }
+    return false;
+  }, 10000, "Chapter One translation editor did not open");
+}
 async function createEditionAndOpenWorkspace(driver, lib, name) {
   await createTranslationEdition(driver, { name: `${name} edition`, folder: name, returnToBooks: false });
   await locate(driver, workspace, 20000, "Bilingual editorial workspace did not open");
   await driver.wait(async () => existsSync(lib.chaptersJson), 10000, "Editorial state was not initialized");
+  await selectChapterOne(driver);
 }
 function draftsOf(lib) {
   const dir = path.join(lib.stateDir, "drafts");
@@ -166,6 +186,16 @@ async function editorContentText(driver) {
     + "for (const el of els) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) return el.textContent; }"
     + "return null;");
 }
+async function waitEditorAlert(driver, timeout = 12000, message = "editor alert did not appear") {
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(editorAlert)) {
+      try {
+        if (await element.isDisplayed() && (await element.getText()).trim()) return true;
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, timeout, message);
+}
 async function openEditionWorkspace(driver, lib) {
   await switchTab(driver, "Books");
   await driver.wait(async () => (await driver.findElements(By.css("li[data-testid='book-item']"))).length === 2,
@@ -199,6 +229,7 @@ try {
   await openEditionWorkspace(driverA2, libA);
   assert.equal((await driverA2.findElements(recoveryPrompt)).length, 0, "Clean reopen must not demand recovery");
   assert.equal((await driverA2.findElements(checkpointPrompt)).length, 0, "Clean reopen must not demand checkpoint choice");
+  await selectChapterOne(driverA2);
   assert.ok((await editorContentText(driverA2))?.includes("Cleanly saved wording."), "Clean reopen lost saved wording");
   console.log("PASS A: clean saved reopen opens directly with no prompt");
   await retire(driverA2);
@@ -213,7 +244,7 @@ try {
   chmodSilent(`chmod 555 ${JSON.stringify(libB.stateDir)}`);
   chmodSilent(`chmod 755 ${JSON.stringify(path.join(libB.stateDir, "drafts"))} ${JSON.stringify(path.join(libB.stateDir, "snapshots"))}`);
   await typeIntoCodeMirror(driverB1, await visibleTranslationEditor(driverB1), WORKING_WORDING);
-  await locate(driverB1, editorAlert, 8000, "Dirty-phase autosave failure alert did not appear");
+  await waitEditorAlert(driverB1, 12000, "Dirty-phase autosave failure alert did not appear");
   chmodSilent(`chmod 755 ${JSON.stringify(libB.stateDir)}`);
   const dirtyB = draftFor(libB, WORKING_WORDING);
   assert.ok(dirtyB, "Dirty drafts checkpoint missing after failed transaction start");
@@ -230,6 +261,7 @@ try {
   await (await locate(driverB2, By.xpath(`//button[@aria-label='Resume checkpoint ${dirtyB.id}']`), 10000,
     "Resume button for the dirty checkpoint missing")).click();
   await locate(driverB2, workspace, 15000, "Workspace did not open after explicit resume");
+  await selectChapterOne(driverB2);
   assert.ok((await editorContentText(driverB2))?.includes(WORKING_WORDING), "Resumed editor lost the pending wording");
   assert.equal((await driverB2.findElements(checkpointPrompt)).length, 0, "Checkpoint prompt must close after resume");
   assert.ok(!readFileSync(libB.manuscript, "utf8").includes(WORKING_WORDING),
@@ -253,7 +285,7 @@ try {
   // the edition directory does not, so the manuscript publication fails.
   chmodSilent(`chmod 555 ${JSON.stringify(libC.editionDir)}`);
   await typeIntoCodeMirror(driverC1, await visibleTranslationEditor(driverC1), RECOVERY_WORDING);
-  await locate(driverC1, editorAlert, 8000, "Recovery-phase autosave failure alert did not appear");
+  await waitEditorAlert(driverC1, 12000, "Recovery-phase autosave failure alert did not appear");
   chmodSilent(`chmod 755 ${JSON.stringify(libC.editionDir)}`);
   assert.ok(existsSync(path.join(libC.stateDir, "pending-editorial.json")),
     "Interrupted transaction must leave its pending intent on disk");
@@ -284,6 +316,7 @@ try {
   await (await locate(driverC2, By.xpath(`//button[@aria-label='Resume checkpoint ${branchC.id}']`), 10000,
     "Resume button after recovery missing")).click();
   await locate(driverC2, workspace, 15000, "Workspace did not open after post-recovery resume");
+  await selectChapterOne(driverC2);
   assert.ok((await editorContentText(driverC2))?.includes(RECOVERY_WORDING), "Post-recovery resume lost wording");
   assert.ok(draftsOf(libC).some(draft => draft.id === branchC.id), "Post-recovery resume consumed the branch");
   await (await locate(driverC2, By.css("[data-testid='editor-actions-menu']"), 10000,

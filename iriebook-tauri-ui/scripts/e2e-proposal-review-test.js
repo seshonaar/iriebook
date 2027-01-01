@@ -35,7 +35,7 @@ import { Builder, By, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
-import { refreshExternalChanges } from "./e2e-translation-layout.js";
+import { openManuscript, openTool, refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -150,19 +150,36 @@ async function locate(locator, timeout = 20000, message) {
   return driver.wait(until.elementLocated(locator), timeout, message ?? `Element not found: ${locator}`);
 }
 async function press(locator, timeout = 20000, message) {
-  for (let attempt = 0; ; attempt++) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
     try {
-      const element = await locate(locator, timeout, message);
+      await settleToasts();
+      const element = await locate(locator, Math.max(1000, deadline - Date.now()), message);
       await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", element);
       await driver.wait(until.elementIsVisible(element), 5000, `control never became visible: ${message}`);
       await driver.wait(until.elementIsEnabled(element), 30000, `control never became enabled: ${message}`);
       await element.click();
       return element;
     } catch (error) {
-      if (error.name !== "StaleElementReferenceError" || attempt >= 5) throw error;
+      lastError = error;
+      const name = String(error.name);
+      if (name.includes("ElementClickIntercepted") || name.includes("ElementNotInteractable")) {
+        try {
+          await settleToasts();
+          const element = await locate(locator, 2000, message);
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", element);
+          return element;
+        } catch (fallbackError) {
+          lastError = fallbackError;
+        }
+      }
+      if (!name.includes("StaleElementReference") && !name.includes("ElementClickIntercepted")
+        && !name.includes("ElementNotInteractable") && name !== "TimeoutError") throw error;
       await new Promise(resolve => setTimeout(resolve, 150));
     }
   }
+  throw lastError ?? new Error(message ?? `Element not found: ${locator}`);
 }
 async function text(locator) {
   for (let attempt = 0; ; attempt++) {
@@ -229,6 +246,7 @@ async function typeChapter(heading, body) {
   await driver.wait(async () => (await text(savedFact)) === "Saved", 30000, `autosave never settled for ${heading}`);
 }
 async function appendToWorkingChapter(heading, body) {
+  await openManuscript(driver);
   await press(chapterButton(heading));
   const content = await visibleTranslationEditor();
   assert.ok(content, `translation editor for ${heading} never became visible`);
@@ -417,6 +435,8 @@ try {
 
   // ---- Run the update and review its proposal ----------------------------
   await addStubConnection();
+  await press(chapterButton("One"));
+  await openTool(driver, "Source freshness");
   await planAndRun("One");
   if (!(await driver.findElements(proposalSection)).length) {
     // Re-selecting the chapter is user-visible navigation; it is named here because the panel's
@@ -440,6 +460,7 @@ try {
   // ---- Overlay: follows the proposal's exact target -----------------------
   // The overlay projection follows the chapter selected in the translation editor, which is
   // independent of the panel's focused row.
+  await openManuscript(driver);
   await press(chapterButton("One"));
   await driver.wait(async () => (await sourceUpdateMarks()).length > 0, 20000,
     "source-update overlays never appeared for the proposal chapter");
@@ -454,6 +475,7 @@ try {
   assert.ok(marksBefore.some(mark => mark.id === `source_update:${firstChange}`),
     "the first change's target must carry an overlay");
   console.log("PASS 4: source-update overlays follow the proposal's ready targets");
+  await openTool(driver, "Source freshness");
 
   // ---- Navigation --------------------------------------------------------
   await press(nextButton);
@@ -484,10 +506,12 @@ try {
     20000, "the applied change must count as resolved");
   await driver.wait(async () => (await rowsOfProposal()).find(row => row.testid === `proposal-change-${firstChange}`)?.resolved === "true",
     20000, "the applied change row must be resolved");
+  await openManuscript(driver);
   const marksAfterApply = await sourceUpdateMarks();
   assert.ok(!marksAfterApply.some(mark => mark.id === `source_update:${firstChange}`),
     "an applied target that no longer exists must lose its overlay");
   console.log("PASS 6: the exact edit applied, the working text changed, and its overlay disappeared");
+  await openTool(driver, "Source freshness");
 
   // ---- Reject and manual resolution write no prose -----------------------
   const secondChange = summary.rows[1].testid.replace("proposal-change-", "");
@@ -522,6 +546,7 @@ try {
 
   // ---- A later working-text edit makes those resolutions stale -----------
   await appendToWorkingChapter("One", " A later line changes the working text.");
+  await openTool(driver, "Source freshness");
   await driver.wait(async () => /^3 resolved · 1 unresolved · 3 stale resolutions$/.test(await text(proposalCounts)),
     30000, "a later working-text edit must make the recorded resolutions stale");
   await clickChangeRow(thirdChange);

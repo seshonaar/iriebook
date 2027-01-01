@@ -31,11 +31,11 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { Builder, By, until } from "selenium-webdriver";
+import { Builder, By, Key, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
-import { refreshExternalChanges } from "./e2e-translation-layout.js";
+import { openManuscript, openTool, refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -52,7 +52,7 @@ const editionDir = path.join(originalDir, "translations", "en");
 const editionBookPath = path.join(editionDir, "manuscript.md");
 const stateDir = path.join(editionDir, ".iriebook", "translation");
 const chaptersJson = path.join(stateDir, "chapters.json");
-const operationsDir = path.join(stateDir, "operations");
+const operationsDir = path.join(editionDir, ".iriebook", "local", "translation", "operations");
 const proposalsDir = path.join(stateDir, "source-updates");
 const connectionsFile = path.join(scratch, "data", "iriebook", "connections", "connections.json");
 
@@ -147,12 +147,36 @@ async function locate(locator, timeout = 20000, message) {
   return driver.wait(until.elementLocated(locator), timeout, message ?? `Element not found: ${locator}`);
 }
 async function press(locator, timeout = 20000, message) {
-  const element = await locate(locator, timeout, message);
-  await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", element);
-  await driver.wait(until.elementIsVisible(element), 5000, `control never became visible: ${message}`);
-  await driver.wait(until.elementIsEnabled(element), 30000, `control never became enabled: ${message}`);
-  await element.click();
-  return element;
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      await settleToasts();
+      const element = await locate(locator, Math.max(1000, deadline - Date.now()), message);
+      await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", element);
+      await driver.wait(until.elementIsVisible(element), 5000, `control never became visible: ${message}`);
+      await driver.wait(until.elementIsEnabled(element), 30000, `control never became enabled: ${message}`);
+      await element.click();
+      return element;
+    } catch (error) {
+      lastError = error;
+      const name = String(error.name);
+      if (name.includes("ElementClickIntercepted") || name.includes("ElementNotInteractable")) {
+        try {
+          await settleToasts();
+          const element = await locate(locator, 2000, message);
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", element);
+          return element;
+        } catch (fallbackError) {
+          lastError = fallbackError;
+        }
+      }
+      if (!name.includes("StaleElementReference") && !name.includes("ElementClickIntercepted")
+        && !name.includes("ElementNotInteractable") && name !== "TimeoutError") throw error;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
+  throw lastError ?? new Error(message ?? `Element not found: ${locator}`);
 }
 async function text(locator) {
   const elements = await driver.findElements(locator);
@@ -196,6 +220,8 @@ async function openEditor() {
   await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
   await openEditionRow();
   await openTranslations();
+  await press(chapterButton("One"));
+  await openTool(driver, "Source freshness");
   await locate(panel, 30000, "source freshness panel missing");
 }
 async function typeChapter(heading, body) {
@@ -211,6 +237,23 @@ async function typeChapter(heading, body) {
 async function acceptChapter() {
   await press(button("Accept chapter"));
   await driver.wait(async () => (await text(acceptedFact)) === "Accepted", 30000, "acceptance never settled");
+}
+async function appendToChapter(heading, suffix) {
+  await openManuscript(driver);
+  await press(chapterButton(heading));
+  let content = null;
+  for (const item of await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"))) {
+    try {
+      const visible = await driver.executeScript(
+        "const r=arguments[0].getBoundingClientRect(); return r.width > 0 && r.height > 0;", item);
+      if (visible) { content = item; break; }
+    } catch { /* re-render */ }
+  }
+  assert.ok(content, `translation editor for ${heading} never became visible`);
+  await content.click();
+  await driver.actions().keyDown(Key.CONTROL).sendKeys(Key.END).keyUp(Key.CONTROL).sendKeys(suffix).perform();
+  await driver.wait(async () => (await text(savedFact)) === "Saved", 30000,
+    `autosave never settled after editing ${heading}`);
 }
 async function coverage() {
   const rows = await driver.findElements(By.css("[data-testid^='source-coverage-']"));
@@ -240,7 +283,13 @@ async function waitAttribute(locator, name, value, timeout, message) {
 }
 const state = () => JSON.parse(readFileSync(chaptersJson, "utf8"));
 const chapterIds = () => state().chapters.map(chapter => chapter.id);
-const snapshot = hash => readFileSync(path.join(stateDir, "snapshots", `${hash}.md`), "utf8");
+const snapshot = hash => {
+  for (const dir of [path.join(stateDir, "snapshots"), path.join(editionDir, ".iriebook", "local", "translation", "snapshots")]) {
+    const file = path.join(dir, `${hash}.md`);
+    if (existsSync(file)) return readFileSync(file, "utf8");
+  }
+  throw new Error(`snapshot missing: ${hash}`);
+};
 function operations() {
   if (!existsSync(operationsDir)) return [];
   return readdirSync(operationsDir, { withFileTypes: true }).filter(entry => entry.isDirectory())
@@ -358,6 +407,7 @@ try {
   writeFileSync(original, revisedSource);
   await adoptSections([one, three]);
   console.log("PASS 2: source edit, Refresh and explicit adoption completed");
+  await openTool(driver, "Source freshness");
 
   // ---- Scenario 1: truthful projection, read in place ---------------------
   // The panel reloads coverage when the editor revision settles, so no restart is needed.
@@ -499,12 +549,13 @@ try {
   // offer a narrow update over an empty change list.
   await adoptSections([one, three, "new"]);
   const acceptancesBefore = state().chapters.find(chapter => chapter.id === three).acceptances.length;
-  await press(chapterButton("Three"));
-  await press(button("Accept chapter"));
+  await appendToChapter("Three", " ");
+  await press(By.xpath("//button[normalize-space()='Accept chapter' or normalize-space()='Accept changes']"));
   await driver.wait(() => state().chapters.find(chapter => chapter.id === three).acceptances.length
     === acceptancesBefore + 1, 20000, "re-acceptance never settled");
   writeFileSync(original, revisedSource);
   await adoptSections([one, three]);
+  await openTool(driver, "Source freshness");
   await driver.wait(async () => /0 unresolved changes/.test(
     (await coverage()).chapters.find(row => row.testid === `source-coverage-${three}`)?.text ?? ""),
     30000, "the separator-only chapter never settled to zero unresolved changes");

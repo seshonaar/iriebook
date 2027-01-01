@@ -80,6 +80,41 @@ const confirmCheckbox = By.xpath(`//label[normalize-space()='I confirm both the 
 async function locate(locator, timeout = 10000, message) {
   return driver.wait(until.elementLocated(locator), timeout, message ?? `Element not found: ${locator}`);
 }
+async function press(locator, timeout = 15000, message) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      for (const element of await driver.findElements(locator)) {
+        try {
+          if (!(await element.isDisplayed())) continue;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
+          await driver.wait(until.elementIsVisible(element), 2000);
+          await driver.wait(until.elementIsEnabled(element), 2000);
+          try {
+            await element.click();
+          } catch (error) {
+            if (!String(error.name).includes("ElementClickIntercepted")
+              && !String(error.name).includes("ElementNotInteractable")) throw error;
+            await new Promise(resolve => setTimeout(resolve, 200));
+            await driver.executeScript("arguments[0].click();", element);
+          }
+          return element;
+        } catch (error) {
+          lastError = error;
+          if (!String(error.name).includes("StaleElementReference")
+            && !String(error.name).includes("NoSuchElement")
+            && error.name !== "TimeoutError") throw error;
+        }
+      }
+    } catch (error) {
+      lastError = error;
+      if (!String(error.name).includes("StaleElementReference") && !String(error.name).includes("NoSuchElement")) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw lastError ?? new Error(message ?? `Element not found: ${locator}`);
+}
 async function rows() {
   try { return await driver.findElements(By.css("li[data-testid='book-item']")); }
   catch (error) { if (error.name === "StaleElementReferenceError") return []; throw error; }
@@ -91,9 +126,14 @@ async function selectLabel(select) {
   return driver.executeScript("return arguments[0].options[arguments[0].selectedIndex].textContent", select);
 }
 async function chooseOption(select, value) {
-  // Scope the option to its own select: several selects share option values.
-  await select.click();
-  await (await select.findElement(By.css(`option[value='${value}']`))).click();
+  // Native <select> popups are not operable through WebKitWebDriver; drive the
+  // element's own change event and verify the committed value on the select.
+  await driver.executeScript(
+    "const s=arguments[0]; s.value=arguments[1];"
+    + "s.dispatchEvent(new Event('input',{bubbles:true}));"
+    + "s.dispatchEvent(new Event('change',{bubbles:true}));", select, value);
+  await driver.wait(async () => (await selectValue(select)) === value, 5000,
+    `Assignment select did not take ${value}`);
 }
 async function visibleTranslationEditor() {
   const contents = await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"));
@@ -137,7 +177,7 @@ async function textsOf(locator) {
 // Preview -> explicit assignments -> read-only plan -> assert displayed order
 // -> confirm BOTH orders -> adopt -> the region closes.
 async function adoptRound(assignments, planChecks) {
-  await (await locate(button("Preview refreshed source structure"))).click();
+  await press(button("Preview refreshed source structure"));
   for (const { index } of assignments) await locate(assignmentSelect(index), 10000, `Assignment select ${index} missing`);
   for (const { index, value, expectLabel } of assignments) {
     const select = await locate(assignmentSelect(index));
@@ -148,7 +188,7 @@ async function adoptRound(assignments, planChecks) {
         `Assignment ${index} option label must identify the operation`);
     }
   }
-  await (await locate(button("Preview publication order"))).click();
+  await press(button("Preview publication order"));
   await locate(planRegion, 10000, "Publication order plan did not appear");
   if (planChecks) await planChecks();
   const confirm = await locate(confirmCheckbox);
@@ -156,8 +196,9 @@ async function adoptRound(assignments, planChecks) {
   const adoptButton = await locate(button("Adopt explicitly assigned source structure"));
   assert.ok(!(await adoptButton.isEnabled()), "Adopt must be disabled before order confirmation");
   await confirm.click();
+  await driver.wait(until.elementIsEnabled(adoptButton), 5000, "Adopt must enable after order confirmation");
   assert.ok(await adoptButton.isEnabled(), "Adopt must enable after order confirmation");
-  await adoptButton.click();
+  await press(button("Adopt explicitly assigned source structure"));
   await driver.wait(async () => !(await driver.findElements(adoption)).length, 20000, "Adoption region did not close");
 }
 
@@ -240,8 +281,11 @@ try {
   console.log("PASS 3: disk truth - assignment order, retention, preserved acceptance, no source-wording adoption");
 
   // ---- Edit the newly adopted empty chapter --------------------------------
-  const navTexts = await Promise.all((await driver.findElements(chapterButtons)).map(buttonElement => buttonElement.getText()));
-  assert.equal(navTexts.length, 3, `Expected three chapter buttons after adoption, found ${navTexts.length}`);
+  const navLabels = (await Promise.all((await driver.findElements(chapterButtons)).map(buttonElement => buttonElement.getAttribute("aria-label"))))
+    .filter(label => label !== "Metadata");
+  assert.equal(navLabels.length, 3, `Expected three chapter buttons after adoption, found ${navLabels.length}`);
+  assert.deepEqual(navLabels.sort(), ["Chapter One Renamed", "Chapter Three", "Chapter Two"].sort(),
+    `Unexpected chapter buttons after adoption: ${JSON.stringify(navLabels)}`);
   // The adopted new chapter carries the observed section's heading.
   await (await locate(chapterButton("Chapter Three"))).click();
   await typeIntoCodeMirror(await visibleTranslationEditor(), "Wording for the newly adopted chapter.");

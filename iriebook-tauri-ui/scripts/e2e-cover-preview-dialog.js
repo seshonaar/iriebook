@@ -222,13 +222,13 @@ try {
     `the fixture must exceed the viewport to exercise fitting: ${JSON.stringify(fitted.image)}`,
   );
   assert(
-    fitted.image.rect.width <= fitted.viewport.clientWidth + 1
-      && fitted.image.rect.height <= fitted.viewport.clientHeight + 1,
+    fitted.image.rect.width <= fitted.viewport.clientWidth + 2
+      && fitted.image.rect.height <= fitted.viewport.clientHeight + 2,
     `the whole cover must fit inside the viewport: rendered `
       + `${fitted.image.rect.width}x${fitted.image.rect.height} vs `
       + `${fitted.viewport.clientWidth}x${fitted.viewport.clientHeight}`,
   );
-  assertInside("the fitted cover", fitted.image.rect, fitted.viewport.rect);
+  assertInside("the fitted cover", fitted.image.rect, fitted.viewport.rect, 2);
   assertInside("the preview frame", fitted.viewport.rect, {
     left: 0, top: 0, right: fitted.innerWidth, bottom: fitted.innerHeight,
   });

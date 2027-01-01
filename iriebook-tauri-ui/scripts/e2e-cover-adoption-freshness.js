@@ -53,16 +53,23 @@ function seed(library) {
 
   const coverDir = path.join(book, ".iriebook", "covers");
   mkdirSync(coverDir, { recursive: true });
-  copyFileSync(path.join(fixtureDir, "E2E.designcraft"), path.join(coverDir, "template.designcraft"));
-  const sha = createHash("sha256").update(readFileSync(path.join(coverDir, "template.designcraft"))).digest("hex");
+  const designsDir = path.join(library, "designs");
+  mkdirSync(designsDir, { recursive: true });
+  const template = path.join(fixtureDir, "E2E.designcraft");
+  assert.ok(existsSync(template), `fixture template missing: ${template}`);
+  const designPath = path.join(designsDir, "E2E.designcraft");
+  copyFileSync(template, designPath);
+  const sha = createHash("sha256").update(readFileSync(designPath)).digest("hex");
   const printSetup = { binding: "perfect_bound", printer: "Synthetic printer", interior_paper: "Cream 80",
     cover_stock: "Matte 300", cover_finish: "Matte", trim_mm: { width: 152.4, height: 228.6 },
     bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 }, fold_safety_mm: 5.0,
     minimum_spine_lettering_mm: 6.35, spine: { kind: "given", width_mm: 19.05 } };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify({
-    format: "iriebook-designcraft-cover", version: 1,
-    template: { path: ".iriebook/covers/template.designcraft", sha256: sha },
+    format: "iriebook-designcraft-cover", version: 2,
+    design: { name: "E2E", sha256: sha },
     print_setup: printSetup,
+    interior_page_count: null,
+    last_export: null,
     // Print controls live under a cover output; EPUB is the default view.
     pdf_profiles: {
       // Draft2Digital fixes the wrap trim; the operator does not type it.
@@ -96,13 +103,23 @@ const setInput = async (d, id, value) => {
 const waitState = (d, id, expected, timeout = 30000) =>
   d.wait(async () => (await state(d, id)) === expected, timeout, `${id} never became ${expected}`);
 const selectOutput = async (d, profile) => {
-  const select = await d.wait(until.elementLocated(
-    By.css(`${byTestId("cover-panel")} select`)), 20000, "Cover output selector missing");
-  await d.executeScript(
-    "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-    select, profile);
-  await d.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
-    `print setup missing for ${profile}`);
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const select = await d.executeScript(`
+      return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
+        .find(element => [...element.options].some(option => option.value === arguments[0])) ?? null;
+    `, profile);
+    if (select) {
+      await d.executeScript(
+        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
+        select, profile);
+      await d.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+        `print setup missing for ${profile}`);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error(`Cover output selector missing for ${profile}`);
 };
 
 async function startDriver(library) {
@@ -208,5 +225,6 @@ try {
 
   console.log(`PASS: targeted adoption + page-count rerun; fixtures at ${scratch}`);
 } finally {
+  try { if (driver) await driver.quit(); } catch { /* gone */ }
   for (const child of owned.reverse()) { try { child.kill("SIGTERM"); } catch { /* gone */ } }
 }

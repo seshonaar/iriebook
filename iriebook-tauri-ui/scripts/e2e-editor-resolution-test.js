@@ -80,6 +80,41 @@ const visibleTranslationEditors = async () => {
 async function locate(locator, timeout = 10000, message) {
   return driver.wait(until.elementLocated(locator), timeout, message ?? `Element not found: ${locator}`);
 }
+async function press(locator, timeout = 15000, message) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      for (const element of await driver.findElements(locator)) {
+        try {
+          if (!(await element.isDisplayed())) continue;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
+          await driver.wait(until.elementIsVisible(element), 2000);
+          await driver.wait(until.elementIsEnabled(element), 2000);
+          try {
+            await element.click();
+          } catch (error) {
+            if (!String(error.name).includes("ElementClickIntercepted")
+              && !String(error.name).includes("ElementNotInteractable")) throw error;
+            await new Promise(resolve => setTimeout(resolve, 200));
+            await driver.executeScript("arguments[0].click();", element);
+          }
+          return element;
+        } catch (error) {
+          lastError = error;
+          if (!String(error.name).includes("StaleElementReference")
+            && !String(error.name).includes("NoSuchElement")
+            && error.name !== "TimeoutError") throw error;
+        }
+      }
+    } catch (error) {
+      lastError = error;
+      if (!String(error.name).includes("StaleElementReference") && !String(error.name).includes("NoSuchElement")) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw lastError ?? new Error(message ?? `Element not found: ${locator}`);
+}
 async function rows() {
   // The list re-renders during reconcile; a mid-find stale element means retry.
   try { return await driver.findElements(By.css("li[data-testid='book-item']")); }
@@ -167,7 +202,11 @@ try {
   const manual = await locate(By.css("section[aria-label='External or manual chapter wording'] .cm-content"), 10000,
     "Manual wording editor did not appear");
   await typeIntoCodeMirror(manual, "Manually assigned wording for chapter two.");
-  await (await locate(button("Save explicit chapter resolution"))).click();
+  const saveResolution = await locate(button("Save explicit chapter resolution"));
+  await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", saveResolution);
+  await driver.wait(until.elementIsVisible(saveResolution), 5000, "Save explicit chapter resolution never became visible");
+  await driver.wait(until.elementIsEnabled(saveResolution), 5000, "Save explicit chapter resolution never became enabled");
+  await saveResolution.click();
   try {
     await driver.wait(async () => !(await driver.findElements(review)).length, 15000, "Review region did not close after resolution");
   } catch (error) {
@@ -176,7 +215,12 @@ try {
     console.log("RESOLVE-DEBUG alert:", JSON.stringify(alertText));
     throw error;
   }
-  await driver.wait(async () => !(await driver.findElements(alert)).length, 10000, "Resolution error was not cleared on success");
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(alert)) {
+      try { if (await element.isDisplayed() && (await element.getText()).trim()) return false; } catch { /* re-render */ }
+    }
+    return true;
+  }, 10000, "Resolution error was not cleared on success");
   console.log("PASS 5: explicit resolution accepted both choices and closed the review");
 
   // ---- Durable disk truth --------------------------------------------------
@@ -187,14 +231,17 @@ try {
   assert.notEqual(manualAt, -1, "Canonical manuscript lost the manually assigned wording");
   assert.ok(localAt < manualAt, "Canonical manuscript is not in observed chapter order");
   assert.ok(!canonical.includes("External canonical wording"), "Canonical manuscript adopted unassigned external wording");
-  const reviewsDir = path.join(translationState, "refresh-reviews");
+  const localTranslation = path.join(editionDir, ".iriebook", "local", "translation");
+  const reviewsDir = path.join(localTranslation, "refresh-reviews");
   const reviewFiles = readdirSync(reviewsDir).filter(name => name.endsWith(".json"));
   assert.ok(reviewFiles.length >= 1, "Immutable refresh review evidence missing");
-  const snapshotsDir = path.join(translationState, "snapshots");
+  const snapshotDirs = [path.join(translationState, "snapshots"), path.join(localTranslation, "snapshots")];
   const evidence = reviewFiles.map(name => readFileSync(path.join(reviewsDir, name), "utf8")).join("\n");
   const hashes = [...new Set(evidence.match(/\b[0-9a-f]{64}\b/g) || [])];
-  for (const hash of hashes) assert.ok(existsSync(path.join(snapshotsDir, `${hash}.md`)), `Review snapshot missing: ${hash}`);
-  const externalSnapshot = hashes.map(hash => path.join(snapshotsDir, `${hash}.md`))
+  for (const hash of hashes) {
+    assert.ok(snapshotDirs.some(dir => existsSync(path.join(dir, `${hash}.md`))), `Review snapshot missing: ${hash}`);
+  }
+  const externalSnapshot = hashes.flatMap(hash => snapshotDirs.map(dir => path.join(dir, `${hash}.md`)))
     .filter(file => existsSync(file)).map(file => readFileSync(file, "utf8"))
     .find(content => content.includes("External canonical wording"));
   assert.ok(externalSnapshot, "Competing external wording was not preserved as immutable evidence");

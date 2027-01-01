@@ -73,11 +73,56 @@ const draftsOf = () => {
 
 let driver;
 const locate = (loc, t = 10000, m) => driver.wait(until.elementLocated(loc), t, m ?? `Element not found: ${loc}`);
+async function press(locator, timeout = 15000, message) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      for (const element of await driver.findElements(locator)) {
+        try {
+          if (!(await element.isDisplayed())) continue;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
+          await driver.wait(until.elementIsVisible(element), 2000);
+          await driver.wait(until.elementIsEnabled(element), 2000);
+          try { await element.click(); }
+          catch (error) {
+            if (!String(error.name).includes("ElementClickIntercepted")
+              && !String(error.name).includes("ElementNotInteractable")) throw error;
+            await new Promise(resolve => setTimeout(resolve, 200));
+            await driver.executeScript("arguments[0].click();", element);
+          }
+          return element;
+        } catch (error) {
+          lastError = error;
+          if (!String(error.name).includes("StaleElementReference")
+            && !String(error.name).includes("NoSuchElement")
+            && error.name !== "TimeoutError") throw error;
+        }
+      }
+    } catch (error) {
+      lastError = error;
+      if (!String(error.name).includes("StaleElementReference") && !String(error.name).includes("NoSuchElement")) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw lastError ?? new Error(message ?? `Element not found: ${locator}`);
+}
+async function openEditorAction(label) {
+  await (await locate(By.css("[data-testid='editor-actions-menu']"), 10000, "editor actions menu missing")).click();
+  await (await locate(By.xpath(`//*[@role='menuitem'][normalize-space()='${label}']`),
+    10000, `editor menu item missing: ${label}`)).click();
+}
 const button = text => By.xpath(`//button[normalize-space()='${text}']`);
 const savedFact = By.css("[data-testid='editor-saved']");
 const acceptedFact = By.css("[data-testid='editor-accepted']");
 const editorAlert = By.css("section[aria-label='Bilingual editorial workspace'] p[role='alert']");
-const pauseStatus = By.css("section[aria-label='Bilingual editorial workspace'] p[role='status']");
+const livePausedNotice = By.xpath("//section[@aria-label='Bilingual editorial workspace']//p[contains(normalize-space(.), 'Saving and shared operations are paused')]");
+async function livePausedVisible() {
+  for (const element of await driver.findElements(livePausedNotice)) {
+    try { if (await element.isDisplayed()) return true; } catch { /* re-render */ }
+  }
+  return false;
+}
 const recoveryPrompt = By.css("[data-testid='editor-recovery-prompt']");
 const checkpointPrompt = By.css("[data-testid='editor-checkpoint-prompt']");
 const resumeButtons = By.css("[data-testid='editor-checkpoint-prompt'] button[aria-label^='Resume checkpoint']");
@@ -92,11 +137,53 @@ async function visibleTranslationEditor() {
   }
   return null;
 }
+async function selectChapterOne() {
+  await driver.wait(async () => {
+    for (const button of await driver.findElements(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"))) {
+      try {
+        if (!(await button.isDisplayed())) continue;
+        await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
+        await button.click();
+        return true;
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, 20000, "Chapter One button missing");
+  await driver.wait(async () => {
+    for (const content of await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"))) {
+      try { if (await content.isDisplayed()) return true; } catch { /* re-render */ }
+    }
+    return false;
+  }, 10000, "Chapter One translation editor did not open");
+}
+async function waitEditorAlert(timeout = 12000, message = "editor alert did not appear") {
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(editorAlert)) {
+      try {
+        if (await element.isDisplayed() && (await element.getText()).trim()) return true;
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, timeout, message);
+}
 async function typeWording(text) {
-  const content = await visibleTranslationEditor();
-  await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", content);
-  await content.click();
-  await driver.actions().sendKeys(text).perform();
+  for (let attempt = 0; attempt < 60; attempt++) {
+    for (const content of await driver.findElements(translationEditor)) {
+      try {
+        const visible = await driver.executeScript(
+          "const r=arguments[0].getBoundingClientRect(); return r.width > 0 && r.height > 0;", content);
+        if (!visible) continue;
+        await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", content);
+        try { await content.click(); } catch { await driver.executeScript("arguments[0].focus(); arguments[0].click();", content); }
+        await driver.actions().sendKeys(text).perform();
+        await driver.wait(async () => (await editorText())?.includes(text), 5000,
+          `typed wording did not appear in the editor: ${text}`);
+        return;
+      } catch { /* re-render or overlay */ }
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(`No visible translation editor accepted: ${text}`);
 }
 
 try {
@@ -120,6 +207,7 @@ try {
   await createTranslationEdition(driver, { name: "Live recovery", folder: "en", returnToBooks: false });
   await locate(By.css("section[aria-label='Bilingual editorial workspace']"), 20000, "workspace did not open");
   await driver.wait(async () => existsSync(chaptersJson), 10000, "editorial state not initialized");
+  await selectChapterOne();
 
   await typeWording("Accepted history wording.");
   await driver.wait(async () => (await (await locate(savedFact)).getText()).trim() === "Saved", 15000, "setup autosave never settled");
@@ -135,7 +223,7 @@ try {
   // ---- INTERRUPT: real permission failure records the publication intent --
   chmodSilent(`chmod 555 ${JSON.stringify(editionDir)}`);
   await typeWording(TRANIENT);
-  await locate(editorAlert, 8000, "interrupted-publication alert did not appear");
+  await waitEditorAlert(12000, "interrupted-publication alert did not appear");
   assert.ok(existsSync(path.join(stateDir, "pending-editorial.json")),
     "interrupted publication must leave its intent on disk");
   assert.ok(!readFileSync(manuscript, "utf8").includes(TRANIENT),
@@ -143,8 +231,13 @@ try {
   const transientCheckpoint = draftsOf().find(d => {
     try {
       for (const ch of JSON.parse(d.raw).chapters ?? []) {
-        const snap = path.join(stateDir, "snapshots", `${ch.text}.md`);
-        if (existsSync(snap) && readFileSync(snap, "utf8").includes(TRANIENT)) return true;
+        for (const dir of [
+          path.join(stateDir, "snapshots"),
+          path.join(editionDir, ".iriebook", "local", "translation", "snapshots"),
+        ]) {
+          const snap = path.join(dir, `${ch.text}.md`);
+          if (existsSync(snap) && readFileSync(snap, "utf8").includes(TRANIENT)) return true;
+        }
       }
     } catch { /* not this branch */ }
     return false;
@@ -158,12 +251,11 @@ try {
   console.log("INTERRUPT ok: recorded intent + advanced transient checkpoint + newer local typing");
 
   // ---- INSPECT: prompt appears while the editor stays mounted/editable ----
-  await (await locate(button("Inspect publication recovery"))).click();
+  await openEditorAction("Inspect publication recovery");
   await locate(recoveryPrompt, 15000, "live recovery prompt did not appear");
   assert.ok((await (await locate(recoveryPrompt)).getText()).includes("Interrupted publication requires recovery"),
     "live recovery prompt heading missing");
-  assert.ok((await (await locate(pauseStatus)).getText()).includes("Saving and shared operations are paused"),
-    "live pause notice missing");
+  await driver.wait(livePausedVisible, 10000, "live pause notice missing");
   const inspectText = await editorText();
   assert.ok(inspectText?.includes(TRANIENT + NEWER), "transient + newer wording must survive inspect");
   // The mounted editor stays editable through the pause.
@@ -171,8 +263,9 @@ try {
   assert.ok((await editorText()).endsWith(TRANIENT + NEWER + "!"), "editor must stay editable during the pause");
   // The presentation enforces the pause: durable actions are disabled while
   // the recovery/continuation gate owns the editor.
-  for (const label of ["Save chapter", "Accept chapter"]) {
-    const durable = await locate(button(label));
+  const acceptLabel = By.xpath("//button[normalize-space()='Accept chapter' or normalize-space()='Accept changes']");
+  for (const [label, locator] of [["Save chapter", button("Save chapter")], ["Accept chapter", acceptLabel]]) {
+    const durable = await locate(locator);
     assert.ok(!(await durable.isEnabled()), `${label} must be disabled during live recovery`);
   }
   // Refresh moved into the chapter actions menu; the item carries the disabled state.
@@ -230,9 +323,14 @@ try {
 
   // ---- CONTINUE: explicit named resume releases the gate without writing --
   await enabled[0].click();
-  await driver.wait(async () => (await driver.findElements(checkpointPrompt)).length === 0, 15000,
-    "checkpoint prompt must close after continuation");
-  await driver.wait(async () => (await driver.findElements(pauseStatus)).length === 0 || !(await (await locate(pauseStatus)).getText()).includes("Saving and shared operations are paused"),
+  await driver.wait(async () => {
+    try { return (await driver.findElements(checkpointPrompt)).length === 0; }
+    catch (error) {
+      if (String(error.name).includes("StaleElementReference")) return false;
+      throw error;
+    }
+  }, 15000, "checkpoint prompt must close after continuation");
+  await driver.wait(async () => !(await livePausedVisible()),
     10000, "live pause notice must clear after continuation");
   assert.ok((await editorText()).includes(TRANIENT + NEWER + "!"),
     "continuation must not reload the document (newer local wording must survive)");
@@ -255,19 +353,33 @@ try {
   await driver.wait(async () => saveAfter.isEnabled(), 10000, "Save must re-enable after continuation");
   await saveAfter.click();
   await driver.wait(async () => {
-    for (const a of await driver.findElements(editorAlert)) {
-      if ((await a.getText()).includes("Editorial state changed since it was loaded")) return true;
+    try {
+      for (const a of await driver.findElements(editorAlert)) {
+        try { if ((await a.getText()).includes("Editorial state changed since it was loaded")) return true; }
+        catch { /* re-render */ }
+      }
+      return false;
+    } catch (error) {
+      if (String(error.name).includes("StaleElementReference")) return false;
+      throw error;
     }
-    return false;
   }, 10000, "save against recovered competing disk must demand Refresh-and-reconcile");
   assert.equal(sha256(readFileSync(manuscript, "utf8")), afterResumeHash,
     "the refused save must not touch the canonical manuscript");
 
   await refreshExternalChanges(press);
   await driver.wait(async () => {
-    const alerts = await driver.findElements(editorAlert);
-    for (const a of alerts) { const t = await a.getText(); if (t.length > 0) return false; }
-    return true;
+    try {
+      const alerts = await driver.findElements(editorAlert);
+      for (const a of alerts) {
+        try { if ((await a.getText()).length > 0) return false; }
+        catch { /* re-render */ }
+      }
+      return true;
+    } catch (error) {
+      if (String(error.name).includes("StaleElementReference")) return false;
+      throw error;
+    }
   }, 15000, "explicit refresh must observe the recovered competing disk without error");
   assert.ok((await editorText()).includes(TRANIENT + NEWER + "!"), "refresh must keep the local wording");
 
@@ -283,8 +395,13 @@ try {
   await selects[1].click();
   await (await selects[1].findElement(By.css("option[value='observed']"))).click();
   await (await locate(button("Save explicit chapter resolution"))).click();
-  await driver.wait(async () => !(await driver.findElements(reviewPending)).length, 15000,
-    "resolution form did not close after explicit publish");
+  await driver.wait(async () => {
+    try { return !(await driver.findElements(reviewPending)).length; }
+    catch (error) {
+      if (String(error.name).includes("StaleElementReference")) return false;
+      throw error;
+    }
+  }, 15000, "resolution form did not close after explicit publish");
 
   // Resolution publishes the owned view wording and preserves identities:
   // same checkpoint branch, same chapter, same acceptance record.

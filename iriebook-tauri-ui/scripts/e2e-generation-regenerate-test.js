@@ -59,7 +59,7 @@ function makeLibrary(name, paragraphCount) {
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
-    operationsDir: path.join(editionDir, ".iriebook", "translation", "operations"),
+    operationsDir: path.join(editionDir, ".iriebook", "local", "translation", "operations"),
     snapshotsDir: path.join(editionDir, ".iriebook", "translation", "snapshots") };
 }
 
@@ -105,7 +105,9 @@ function locatorHelpers(driver, workspace, connectionsFile) {
         `control never became enabled: ${loc}`);
       await element.click();
     } catch (error) {
-      if (error.name !== "ElementNotInteractableError") throw error;
+      if (!String(error.name).includes("ElementNotInteractable")
+        && !String(error.name).includes("ElementClickIntercepted")) throw error;
+      await settleToasts().catch(() => {});
       await driver.executeScript("arguments[0].click();", element);
     }
   };
@@ -168,6 +170,11 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     const values = await dl.findElements(By.css("dd"));
     const out = {};
     for (let i = 0; i < pairs.length; i++) out[(await pairs[i].getText()).trim()] = (await values[i].getText()).trim();
+    const using = await dl.findElements(By.css("p"));
+    for (const line of using) {
+      const match = (await line.getText()).trim().match(/^Using\s+(.+?)\s+·\s+(.+)$/);
+      if (match) { out.Provider = match[1].trim(); out.Model = match[2].trim(); break; }
+    }
     return out;
   };
   const batches = async () => {
@@ -191,6 +198,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"), 20000, "Chapter One button missing");
     await openTool(driver, "Translate");
     await driver.wait(async () => existsSync(workspace.chaptersJson), 15000, "editorial state not initialized");
   };
@@ -199,6 +207,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"), 20000, "Chapter One button missing");
     await openTool(driver, "Translate");
     await locate(generationSection, 20000, "generation section missing");
   };
@@ -280,9 +289,14 @@ const operationsOf = workspace => {
     .filter(Boolean);
 };
 const snapshotFiles = workspace => {
-  if (!existsSync(workspace.snapshotsDir)) return {};
   const out = {};
-  for (const name of readdirSync(workspace.snapshotsDir)) out[name] = readFileSync(path.join(workspace.snapshotsDir, name), "utf8");
+  for (const dir of [
+    workspace.snapshotsDir,
+    path.join(workspace.editionDir, ".iriebook", "local", "translation", "snapshots"),
+  ]) {
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) out[name] = readFileSync(path.join(dir, name), "utf8");
+  }
   return out;
 };
 /** The fields a transition legitimately owns: status, durability revision, timestamp. */

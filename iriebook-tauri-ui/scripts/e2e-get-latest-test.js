@@ -365,17 +365,25 @@ try {
 
     // ---- Phase 2: Save to GitHub, then Get Latest again in the SAME process --
     // The settlement was already flushed by the batch above, so the Save batch's
-    // own acknowledgment is idle. Its push cannot pass the advanced remote, so it
-    // is reported as committed with the push deferred.
+    // own acknowledgment is idle. Save fetches the advanced remote, rebases the
+    // local commit onto it and pushes the result before reporting success.
     await helpers.saveToGitHub("E2E settled wording", "Committed");
     assert.ok(treeClean(a.library), "Save to GitHub must commit the settled work and clean the tree");
-    const aCommittedLocal = localHead(a.library);
-    assert.notEqual(aCommittedLocal, aCommitted, "the save must commit the settled work");
-    assert.equal(remoteTracking(a.library), aCommitted,
-      "the save cannot push over the advanced remote; its head stays observable");
+    const aRebasedHead = localHead(a.library);
+    assert.notEqual(aRebasedHead, aCommitted, "the save must commit the settled work");
+    assert.equal(remoteTracking(a.library), aRebasedHead,
+      "the save must publish the rebased commit and refresh remote-tracking state");
+    assert.equal(bareHead(a.bare), aRebasedHead,
+      "the save must push the rebased commit onto the advanced remote");
+    execSync(`git merge-base --is-ancestor ${aRemoteHead} HEAD`, { cwd: a.library });
+    const aPulledSource = readFileSync(path.join(a.library, "original", "novel.md"), "utf8");
+    assert.ok(aPulledSource.includes("Remote source updated."),
+      "the save rebase must bring the disjoint remote change to disk");
+    assert.equal(readFileSync(a.editionBookPath, "utf8"), A_BUFFER,
+      "the save rebase must preserve the committed settled manuscript");
 
     const aBeforeIdle = editorialFingerprint(a);
-    await helpers.getLatest("Synced and pushed pending commits");
+    await helpers.getLatest("Synced successfully");
     const aAfterIdle = editorialFingerprint(a);
     assert.deepEqual(aAfterIdle, aBeforeIdle,
       "the idle acknowledgment must publish nothing: same revision, draft, snapshots and state on disk");
@@ -383,20 +391,16 @@ try {
       "the idle acknowledgment must not advance the checkpoint revision");
     assert.equal(aAfterIdle.snapshots.length, aBeforeIdle.snapshots.length,
       "the idle acknowledgment must not add snapshot files");
-    const aPulledSource = readFileSync(path.join(a.library, "original", "novel.md"), "utf8");
-    assert.ok(aPulledSource.includes("Remote source updated."),
-      "the same-process clean pull must bring the disjoint remote change to disk");
     assert.equal(readFileSync(a.editionBookPath, "utf8"), A_BUFFER,
       "the pull must preserve the committed settled manuscript");
     assert.ok(treeClean(a.library), "the same-process pull must leave a clean tree");
     assert.equal(localHead(a.library), remoteTracking(a.library),
       "the rebased commit must be pushed, so HEAD and remote-tracking agree");
-    execSync(`git merge-base --is-ancestor ${aRemoteHead} HEAD`, { cwd: a.library });
     await (await helpers.locate(tab("Translations"))).click();
     await helpers.waitWorkspaceVisible();
     assert.equal(await helpers.editorText(), A_BUFFER,
       "the pull must not auto-refresh or replace the retained editor wording");
-    console.log("SCENARIO A2 ok: same-process Get Latest pulled cleanly; the idle acknowledgment left editorial state untouched");
+    console.log("SCENARIO A2 ok: Save rebased over the advanced remote and pushed; Get Latest left editorial state untouched");
 
     // ---- Phase 3: the pulled manuscript behind the still-open editor --------
     // A collaborator now changes the manuscript itself upstream. The pull still
