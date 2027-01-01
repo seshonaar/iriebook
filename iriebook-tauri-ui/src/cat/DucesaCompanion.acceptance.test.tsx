@@ -324,7 +324,7 @@ describe("Ducesa office cat acceptance", () => {
     });
     vi.mocked(commands.editorialGitSave).mockResolvedValue({
       status: "ok",
-      data: { settlements: [], message: "Saved", error: null },
+      data: { settlements: [], message: "Saved", error: null, conflict: null },
     });
     await act(async () => {
       await result.current.handleSave();

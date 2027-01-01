@@ -57,6 +57,7 @@ function mockGitState({
       settlements: [],
       message: "Revision saved successfully",
       error: null,
+      conflict: null,
     },
   });
   mockedCommands.openBrowser.mockResolvedValue({ status: "ok", data: null });
