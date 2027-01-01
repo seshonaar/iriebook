@@ -135,6 +135,7 @@ Before the Irie can work its magic, certain spirits must be present in your real
 **Rust Toolchain** - To build the Irie itself
 
 - The Irie is forged in Rust, the safe and fast language
+- The workspace requires Rust 1.100 or newer; run `rustup update stable` before building
 - Visit rust-lang.org for the proper installation ritual for your realm
 - A simple `cargo build --release` in iriebook will craft the CLI; `npm run tauri build` in iriebook-tauri-ui will conjure the desktop face
 
