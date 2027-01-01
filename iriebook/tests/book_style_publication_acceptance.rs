@@ -99,7 +99,7 @@ fn read_epub(epub: &Path) -> Vec<(String, String)> {
     let mut entries = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().unwrap().to_string();
         if name.ends_with(".xhtml") || name.ends_with(".html") || name.ends_with(".opf") {
             let mut content = String::new();
             entry.read_to_string(&mut content).unwrap();

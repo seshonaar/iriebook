@@ -238,8 +238,8 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
 
   const applyPanel = useCallback((state: CoverPanelState) => {
     setPanel(state);
-    setForm(formFromSetup(state.setup));
-    setDetectedPageCount(state.detected_page_count);
+    setForm(formFromSetup(state.setup ?? null));
+    setDetectedPageCount(state.detected_page_count ?? null);
     setSetupDirty(false);
   }, []);
 
@@ -447,7 +447,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     applyPanel(result.data);
     setAdoption("adopted");
-    onAdopted?.(result.data.effective_cover_path);
+    onAdopted?.(result.data.effective_cover_path ?? null);
     toast.success(t("cover.toasts.adopted"));
   };
 

@@ -12,7 +12,6 @@ use std::path::Path;
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub fn reconcile_book_collection(
     previous: Vec<BookInfo>,
     incoming: Vec<BookInfo>,
@@ -22,7 +21,6 @@ pub fn reconcile_book_collection(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn restore_book_collection(
     books: Vec<BookInfo>,
     selected_paths: Vec<String>,
@@ -32,7 +30,6 @@ pub fn restore_book_collection(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn toggle_book_pin(
     books: Vec<BookInfo>,
     viewed_index: Option<u32>,
@@ -47,13 +44,11 @@ pub fn toggle_book_pin(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_book_list_view(books: Vec<BookInfo>, filter: String) -> Result<BookListView, String> {
     book_list_view(&books, &filter).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn create_translation_edition(
     state: State<AppStateHolder>,
     source_path: String,

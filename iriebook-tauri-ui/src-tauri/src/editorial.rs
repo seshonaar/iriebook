@@ -5,7 +5,6 @@ use iriebook_ui_common::editorial_commands::{self as api, *};
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_get_latest(
     state: State<'_, AppStateHolder>,
     request: iriebook_ui_common::editorial_sync::EditorLatestRequest,
@@ -21,7 +20,6 @@ pub async fn editorial_get_latest(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_inspect_library_status(
     state: State<AppStateHolder>,
 ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryStatus, String> {
@@ -29,7 +27,6 @@ pub fn editorial_inspect_library_status(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_confirm_library_status(
     state: State<AppStateHolder>,
     status: iriebook_ui_common::editorial_libraries::EditorLibraryStatus,
@@ -39,7 +36,6 @@ pub fn editorial_confirm_library_status(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_inspect_status(
     state: State<'_, AppStateHolder>,
     library_path: String,
@@ -54,7 +50,6 @@ pub async fn editorial_inspect_status(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_confirm_status(
     state: State<'_, AppStateHolder>,
     library_path: String,
@@ -68,7 +63,6 @@ pub async fn editorial_confirm_status(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_live_recovery(
     state: State<'_, AppStateHolder>,
     library_path: String,
@@ -82,7 +76,6 @@ pub async fn editorial_live_recovery(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_switch_library(
     app: tauri::AppHandle,
     state: State<AppStateHolder>,
@@ -94,7 +87,6 @@ pub fn editorial_switch_library(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_reconnect(
     state: State<'_, AppStateHolder>,
     library_path: String,
@@ -108,7 +100,6 @@ pub async fn editorial_reconnect(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_git_save(
     state: State<'_, AppStateHolder>,
     request: iriebook_ui_common::editorial_git::EditorGitRequest,
@@ -124,7 +115,6 @@ pub async fn editorial_git_save(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_inspect_open(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -137,7 +127,6 @@ pub async fn editorial_inspect_open(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_recover_open(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -150,7 +139,6 @@ pub async fn editorial_recover_open(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_open(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -163,7 +151,6 @@ pub async fn editorial_open(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_checkpoints(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -176,7 +163,6 @@ pub async fn editorial_checkpoints(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_resume(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -191,7 +177,6 @@ pub async fn editorial_resume(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_apply(
     state: State<AppStateHolder>,
     request: EditorRequest,
@@ -202,7 +187,6 @@ pub fn editorial_apply(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editorial_settle(
     state: State<'_, AppStateHolder>,
     request: EditorWriteRequest,
@@ -217,7 +201,6 @@ pub async fn editorial_settle(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_metadata_refresh_preview(
     state: State<AppStateHolder>,
     request: MetadataRefreshRequest,
@@ -229,7 +212,6 @@ pub fn editorial_metadata_refresh_preview(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_source_preview(
     state: State<AppStateHolder>,
     request: EditorReviewRequest,
@@ -240,7 +222,6 @@ pub fn editorial_source_preview(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_source_plan(
     state: State<AppStateHolder>,
     request: EditorReviewRequest,
@@ -253,7 +234,6 @@ pub fn editorial_source_plan(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn editorial_recover(state: State<AppStateHolder>, book_path: String) -> Result<(), String> {
     let state = state.get().ok_or("App state not initialized")?;
     api::recover(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))

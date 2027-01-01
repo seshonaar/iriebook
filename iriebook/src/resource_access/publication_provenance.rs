@@ -183,7 +183,15 @@ fn epub_payload_fingerprint(path: &Path) -> Result<PublicationOutputPayloadFinge
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .with_context(|| {
+                format!(
+                    "Failed to read EPUB archive entry name in {}",
+                    path.display()
+                )
+            })?
+            .into_owned();
         if name == CALIBRE_BOOKMARKS_ENTRY {
             continue;
         }

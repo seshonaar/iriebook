@@ -6,7 +6,6 @@
 use iriebook_ui_common::translation_instructions::{self, InstructionsView};
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_instructions_view(
     book_path: String,
     library_path: String,
@@ -19,7 +18,6 @@ pub async fn translation_instructions_view(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_instructions_save(
     book_path: String,
     library_path: String,

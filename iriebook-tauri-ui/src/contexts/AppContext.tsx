@@ -127,7 +127,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       };
 
     case "APPLY_BOOK_COLLECTION":
-      return { ...state, books: action.payload.books, viewedBookIndex: action.payload.viewed_book_index };
+      return { ...state, books: action.payload.books, viewedBookIndex: action.payload.viewed_book_index ?? null };
 
     case "SET_FOLDER":
       return {

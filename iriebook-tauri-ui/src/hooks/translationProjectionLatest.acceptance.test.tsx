@@ -16,7 +16,6 @@ import {
   type GenerationOperationView,
   type InstructionsView,
   type OverlayView,
-  type Result,
   type SourceCoverageView,
   type SourceUpdateOperationView,
   type SourceUpdateProposalView,
@@ -27,6 +26,10 @@ import { useTranslationGeneration } from "./useTranslationGeneration";
 import { useTranslationInstructions } from "./useTranslationInstructions";
 import { useTranslationOverlays } from "./useTranslationOverlays";
 import { useTranslationSourceUpdate } from "./useTranslationSourceUpdate";
+
+type Result<T, E> =
+  | { status: "ok"; data: T }
+  | { status: "error"; error: E };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

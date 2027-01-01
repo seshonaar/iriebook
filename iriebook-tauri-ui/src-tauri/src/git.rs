@@ -9,14 +9,12 @@ use tauri::State;
 use tauri_specta::Event;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_check_initialized(workspace_path: String) -> Result<bool, String> {
     let path = PathBuf::from(workspace_path);
     iriebook_ui_common::check_initialized(&path)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_clone_repository(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -45,7 +43,6 @@ pub async fn git_clone_repository(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_sync(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -71,7 +68,6 @@ pub async fn git_sync(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_save(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -99,7 +95,6 @@ pub async fn git_save(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_reset_local_changes(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -124,7 +119,6 @@ pub async fn git_reset_local_changes(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_get_log(
     app_state_holder: State<'_, AppStateHolder>,
     workspace_path: String,
@@ -146,7 +140,6 @@ pub async fn git_get_log(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_get_status(
     app_state_holder: State<'_, AppStateHolder>,
     workspace_path: String,
@@ -160,7 +153,6 @@ pub async fn git_get_status(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_get_workspace_mode(
     app_state_holder: State<'_, AppStateHolder>,
     workspace_path: String,
@@ -174,7 +166,6 @@ pub async fn git_get_workspace_mode(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_get_remote_url(workspace_path: String) -> Result<String, String> {
     let path = PathBuf::from(workspace_path);
     iriebook_ui_common::get_remote_url(&path)

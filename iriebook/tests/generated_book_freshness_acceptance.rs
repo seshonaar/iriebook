@@ -203,12 +203,12 @@ fn publication_epub_entries(epub: &Path) -> Vec<(String, Vec<u8>)> {
     let mut entries = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        if entry.is_dir() || entry.name() == "META-INF/calibre_bookmarks.txt" {
+        if entry.is_dir() || entry.name().unwrap() == "META-INF/calibre_bookmarks.txt" {
             continue;
         }
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
-        entries.push((entry.name().to_string(), bytes));
+        entries.push((entry.name().unwrap().to_string(), bytes));
     }
     entries
 }

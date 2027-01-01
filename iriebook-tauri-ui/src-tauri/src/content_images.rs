@@ -9,13 +9,11 @@ use iriebook_ui_common::{
 use std::path::Path;
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_state(book_path: String) -> Result<ContentImagesState, String> {
     content_images_core::content_images_state(Path::new(&book_path))
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_import(
     book_path: String,
     source_paths: Vec<String>,
@@ -25,7 +23,6 @@ pub fn content_images_import(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_replace(
     book_path: String,
     relative_path: String,
@@ -35,7 +32,6 @@ pub fn content_images_replace(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_rename(
     book_path: String,
     relative_path: String,
@@ -49,7 +45,6 @@ pub fn content_images_rename(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_delete(
     book_path: String,
     relative_path: String,
@@ -58,7 +53,6 @@ pub fn content_images_delete(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_save_layout(
     book_path: String,
     relative_path: String,
@@ -72,7 +66,6 @@ pub fn content_images_save_layout(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn content_images_optimize(book_path: String) -> Result<ContentImageOptimizeOutcome, String> {
     content_images_core::content_images_optimize(Path::new(&book_path))
 }

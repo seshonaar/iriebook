@@ -22,7 +22,6 @@ fn app_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_source_coverage(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -37,7 +36,6 @@ pub async fn translation_source_coverage(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_update_preview(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -52,7 +50,6 @@ pub fn translation_source_update_preview(
 /// Start or resume a run. Returns as soon as the run is scheduled; progress and the
 /// verdict arrive as events, so navigating away cannot silently abort a dispatched batch.
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_source_update_start(
     app: tauri::AppHandle,
     state: State<'_, AppStateHolder>,
@@ -84,7 +81,6 @@ pub async fn translation_source_update_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_update_cancel(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -97,7 +93,6 @@ pub fn translation_source_update_cancel(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_update_acknowledge(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -111,7 +106,6 @@ pub fn translation_source_update_acknowledge(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_source_update_operations(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -126,7 +120,6 @@ pub async fn translation_source_update_operations(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_source_update_operation(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -142,7 +135,6 @@ pub async fn translation_source_update_operation(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_source_proposal(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -158,7 +150,6 @@ pub async fn translation_source_proposal(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_apply(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -171,7 +162,6 @@ pub fn translation_source_apply(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_resolve(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -184,7 +174,6 @@ pub fn translation_source_resolve(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_advance(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -197,7 +186,6 @@ pub fn translation_source_advance(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_source_retire(
     state: State<'_, AppStateHolder>,
     book_path: String,

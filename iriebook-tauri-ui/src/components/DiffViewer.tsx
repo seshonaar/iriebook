@@ -51,7 +51,7 @@ export function DiffViewer({ tab }: DiffViewerProps) {
           contextHeader: segment.context_header,
         });
       }
-      lastContext = segment.context_header;
+      lastContext = segment.context_header ?? null;
     }
 
     if (segment.segment_type === "unchanged") {

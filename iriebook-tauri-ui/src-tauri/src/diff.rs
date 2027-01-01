@@ -8,7 +8,6 @@ use tauri::State;
 use tauri_specta::Event;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_get_revision_diffs(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -33,7 +32,6 @@ pub async fn git_get_revision_diffs(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_get_local_diffs(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -57,7 +55,6 @@ pub async fn git_get_local_diffs(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn get_book_processing_diff(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,

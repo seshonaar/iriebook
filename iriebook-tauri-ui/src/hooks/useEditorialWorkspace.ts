@@ -142,8 +142,8 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
           pending.current = null;
           setInput(null);
         }
-        blocked.current = result.data.operation_error !== null;
-        setError(result.data.operation_error);
+        blocked.current = result.data.operation_error != null;
+        setError(result.data.operation_error ?? null);
       } catch (error) {
         if (!alive.current) return;
         blocked.current = true;

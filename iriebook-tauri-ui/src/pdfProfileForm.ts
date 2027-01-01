@@ -14,7 +14,12 @@ import type {
 export const LENGTH_UNITS = ["mm", "cm", "in", "pt"] as const;
 export type LengthUnit = (typeof LENGTH_UNITS)[number];
 
-export const DEFAULT_RENDER: Required<PdfProfileRenderDocument> = {
+export type ResolvedRenderSettings = Omit<
+  Required<PdfProfileRenderDocument>,
+  "line_spacing"
+> & { line_spacing: number };
+
+export const DEFAULT_RENDER: ResolvedRenderSettings = {
   enabled: true,
   font_family: "Liberation Serif",
   font_size: "11pt",
@@ -86,8 +91,13 @@ export function lengthInMillimetres(value: string | undefined): number | null {
   }
 }
 
-export function render(document: PdfProfileDocument): Required<PdfProfileRenderDocument> {
-  return { ...DEFAULT_RENDER, ...(document.render ?? {}) };
+export function render(document: PdfProfileDocument): ResolvedRenderSettings {
+  const settings = document.render ?? {};
+  return {
+    ...DEFAULT_RENDER,
+    ...settings,
+    line_spacing: settings.line_spacing ?? DEFAULT_RENDER.line_spacing,
+  };
 }
 
 export function titlePage(document: PdfProfileDocument): PdfProfileTitlePageDocument {

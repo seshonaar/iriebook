@@ -21,17 +21,17 @@ serde_json = "1.0"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 # Filesystem utilities
-walkdir = "2.5"       # book_scanner.rs
-dirs = "5.0"          # session.rs
+walkdir = "3.1"       # book_scanner.rs
+dirs = "7.0"          # session.rs
 
 # Image processing
 image = "0.25"        # image_loading.rs
-base64 = "0.22"       # image_loading.rs
+base64 = "0.23"       # image_loading.rs
 chrono = "0.4"        # Publication confirmation timestamps
 
 # TypeScript bindings via specta + tauri-specta
-specta = { version = "=2.0.0-rc.22", features = ["derive"] }
-tauri-specta = { version = "=2.0.0-rc.21", features = ["derive"] }
+specta = { version = "=2.0.0", features = ["derive"] }
+tauri-specta = { version = "=2.0.0", features = ["derive"] }
 tracing = { workspace = true }
 
 [dev-dependencies]

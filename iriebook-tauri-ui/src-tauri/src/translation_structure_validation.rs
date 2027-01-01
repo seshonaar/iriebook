@@ -9,7 +9,6 @@ use iriebook_ui_common::translation_structure_validation::{
 use tauri::State;
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_structure_validation(
     chapters: Vec<StructureValidationChapter>,
     target_language: Option<String>,
@@ -18,7 +17,6 @@ pub fn translation_structure_validation(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_structure_correction_apply(
     state: State<'_, AppStateHolder>,
     book_path: String,

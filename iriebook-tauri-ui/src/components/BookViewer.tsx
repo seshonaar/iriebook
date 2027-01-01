@@ -145,7 +145,7 @@ export function BookViewer({
         ) : (
           <MetadataDisplay
             bookPath={book.path}
-            coverImagePath={book.cover_image_path}
+            coverImagePath={book.cover_image_path ?? null}
             workspaceRoot={workspaceRoot}
             metadata={metadata}
             onReplaceCover={handleReplaceCover}

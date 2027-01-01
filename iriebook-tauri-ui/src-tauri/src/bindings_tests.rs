@@ -26,13 +26,13 @@ fn export_typescript_bindings() {
         "editorialRecover",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated editor command {command}"
         );
     }
     for command in ["gitGetWorkspaceMode"] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated workspace mode command {command}"
         );
     }
@@ -45,13 +45,13 @@ fn export_typescript_bindings() {
         "publicationPreview",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated publication command {command}"
         );
     }
     for command in ["getBookStyleOptions", "saveBookStyleOptions"] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated style command {command}"
         );
     }
@@ -76,28 +76,28 @@ fn export_typescript_bindings() {
         "coverDesignPath",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated cover command {command}"
         );
     }
     assert!(
-        bindings.contains("async toggleBookPin("),
+        bindings.contains("toggleBookPin: ("),
         "Missing generated book-list command toggleBookPin"
     );
     assert!(
-        bindings.contains("async contentImagesState("),
+        bindings.contains("contentImagesState: ("),
         "Missing generated content-images command contentImagesState"
     );
     assert!(
-        bindings.contains("async contentImagesSaveLayout("),
+        bindings.contains("contentImagesSaveLayout: ("),
         "Missing generated content-images command contentImagesSaveLayout"
     );
     assert!(
-        bindings.contains("async contentImagesOptimize("),
+        bindings.contains("contentImagesOptimize: ("),
         "Missing generated content-images command contentImagesOptimize"
     );
     assert!(
-        bindings.contains("async translationGenerationAssembled("),
+        bindings.contains("translationGenerationAssembled: ("),
         "Missing generated generation command translationGenerationAssembled"
     );
     for command in [
@@ -107,7 +107,7 @@ fn export_typescript_bindings() {
         "translationAutoStatus",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated auto-translation command {command}"
         );
     }
@@ -121,7 +121,7 @@ fn export_typescript_bindings() {
         "translationOverlays",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated assessment command {command}"
         );
     }
@@ -130,7 +130,7 @@ fn export_typescript_bindings() {
         "translationStructureCorrectionApply",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated structure-validation command {command}"
         );
     }
@@ -149,22 +149,32 @@ fn export_typescript_bindings() {
         "translationSourceRetire",
     ] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated source-update command {command}"
         );
     }
     for command in ["translationInstructionsView", "translationInstructionsSave"] {
         assert!(
-            bindings.contains(&format!("async {command}(")),
+            bindings.contains(&format!("{command}: (")),
             "Missing generated instruction command {command}"
         );
     }
-    assert!(bindings.contains("export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }"));
     assert!(bindings.contains(
-        "export type EditorAssignment = { section_index: number; previous: string | null }"
+        "export type EditorRequest = {\n\tedition_id: string,\n\texpected_revision: string,\n\taction: EditorAction,\n};"
+    ));
+    assert!(bindings.contains(
+        "export type EditorAssignment = {\n\tsection_index: number,\n\tprevious?: string | null,\n};"
     ));
     assert!(
         !bindings.contains("export type DraftCheckpoint"),
         "Do not expose portable storage schemas as the UI contract"
+    );
+    assert!(
+        bindings.contains("async function typedError<T, E>"),
+        "Commands keep the Result envelope expected by the UI"
+    );
+    assert!(
+        !bindings.contains("SessionData_Serialize"),
+        "Keep the UI contract in one unified serde type shape"
     );
 }

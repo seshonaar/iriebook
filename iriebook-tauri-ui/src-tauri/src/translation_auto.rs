@@ -20,7 +20,6 @@ fn app_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_auto_preview(
     state: State<'_, AppStateHolder>,
     request: AutoTranslationRequest,
@@ -37,7 +36,6 @@ pub async fn translation_auto_preview(
 /// Start a detached run. The command returns as soon as the run is scheduled; progress and the
 /// final outcome arrive as events, so leaving the screen cannot abort a dispatched provider call.
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_auto_start(
     app: tauri::AppHandle,
     state: State<'_, AppStateHolder>,
@@ -80,7 +78,6 @@ pub async fn translation_auto_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_auto_cancel(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -93,7 +90,6 @@ pub fn translation_auto_cancel(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_auto_status(
     state: State<'_, AppStateHolder>,
     book_path: String,

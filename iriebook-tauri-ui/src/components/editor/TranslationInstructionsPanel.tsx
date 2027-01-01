@@ -27,13 +27,13 @@ export function TranslationInstructionsPanel({
       {instructions.error && <p role="alert" className="text-destructive">{instructions.error}</p>}
       <InstructionCard
         level="edition"
-        value={instructions.instructions.edition}
+        value={instructions.instructions.edition ?? null}
         busy={instructions.busy || !attached}
         save={(expected, text) => instructions.saveInstructions("edition", expected, text)}
       />
       <InstructionCard
         level="book"
-        value={instructions.instructions.book}
+        value={instructions.instructions.book ?? null}
         busy={instructions.busy || !attached}
         save={(expected, text) => instructions.saveInstructions("book", expected, text)}
       />

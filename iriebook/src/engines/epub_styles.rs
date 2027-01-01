@@ -239,8 +239,12 @@ fn style_for_element(
     if let Some(classes) = event
         .attributes()
         .flatten()
-        .find(|attribute| attribute.key.local_name().as_ref() == b"class")
-        .and_then(|attribute| attribute.unescape_value().ok())
+        .find(|attribute| attribute.key.local_name().as_ref() == "class")
+        .and_then(|attribute| {
+            attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .ok()
+        })
     {
         for class in classes.split_ascii_whitespace() {
             if italic_classes.contains(class) {
@@ -254,13 +258,13 @@ fn style_for_element(
     style
 }
 
-fn local_name(name: &[u8]) -> String {
-    String::from_utf8_lossy(name).to_ascii_lowercase()
+fn local_name(name: &str) -> String {
+    name.to_ascii_lowercase()
 }
 
 fn decode_text(event: &BytesText<'_>) -> String {
-    let decoded = event.decode().unwrap_or_default().into_owned();
-    quick_xml::escape::unescape(&decoded)
+    let decoded = event.as_ref();
+    quick_xml::escape::unescape(decoded)
         .map(|value| value.into_owned())
         .unwrap_or_else(|_| decoded.replace("&nbsp;", " ").replace("&shy;", ""))
 }
@@ -269,8 +273,8 @@ fn ref_value(event: &BytesRef<'_>) -> Option<String> {
     if let Ok(Some(character)) = event.resolve_char_ref() {
         return Some(character.to_string());
     }
-    let name = event.decode().ok()?;
-    match name.as_ref() {
+    let name = event.as_ref();
+    match name {
         "amp" => Some("&".into()),
         "lt" => Some("<".into()),
         "gt" => Some(">".into()),

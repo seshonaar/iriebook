@@ -16,7 +16,6 @@ fn app_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn publication_view(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -29,7 +28,6 @@ pub fn publication_view(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn publication_start(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -46,7 +44,6 @@ pub fn publication_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn publication_confirm(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -65,7 +62,6 @@ pub fn publication_confirm(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn publication_resume(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -82,7 +78,6 @@ pub fn publication_resume(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn publication_abandon(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -99,7 +94,6 @@ pub fn publication_abandon(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn publication_preview(
     state: State<'_, AppStateHolder>,
     book_path: String,

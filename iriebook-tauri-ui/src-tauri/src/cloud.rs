@@ -16,7 +16,6 @@ use tokio::sync::oneshot;
 // ============= GITHUB AUTHENTICATION =============
 
 #[tauri::command]
-#[specta::specta]
 pub async fn github_device_flow_start() -> Result<DeviceFlowInfo, String> {
     let authenticator = GitHubAuthenticator::new();
     let flow_data = authenticator
@@ -33,7 +32,6 @@ pub async fn github_device_flow_start() -> Result<DeviceFlowInfo, String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn github_device_flow_poll(device_code: String) -> Result<String, String> {
     let authenticator = GitHubAuthenticator::new();
 
@@ -54,19 +52,16 @@ pub async fn github_device_flow_poll(device_code: String) -> Result<String, Stri
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn github_store_token(token: String) -> Result<(), String> {
     CredentialStore::store_github_token(&token).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn github_check_auth() -> Result<bool, String> {
     Ok(CredentialStore::has_github_token())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn github_logout() -> Result<(), String> {
     CredentialStore::delete_github_token().map_err(|e| e.to_string())
 }
@@ -74,7 +69,6 @@ pub async fn github_logout() -> Result<(), String> {
 // ============= GOOGLE AUTHENTICATION =============
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_auth_start(
     state: State<'_, GoogleAuthState>,
     app_state_holder: State<'_, AppStateHolder>,
@@ -123,7 +117,6 @@ pub async fn google_auth_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_auth_cancel(state: State<'_, GoogleAuthState>) -> Result<(), String> {
     let mut lock = state.0.lock().await;
     if let Some(sender) = lock.take() {
@@ -133,7 +126,6 @@ pub async fn google_auth_cancel(state: State<'_, GoogleAuthState>) -> Result<(),
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_check_auth(
     app_state_holder: State<'_, AppStateHolder>,
 ) -> Result<bool, String> {
@@ -159,7 +151,6 @@ pub async fn google_check_auth(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_logout() -> Result<(), String> {
     iriebook_ui_common::logout()
 }
@@ -167,7 +158,6 @@ pub async fn google_logout() -> Result<(), String> {
 // ============= GOOGLE DOCS OPERATIONS =============
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_list_docs(
     app_state_holder: State<'_, AppStateHolder>,
 ) -> Result<Vec<GoogleDocInfo>, String> {
@@ -202,7 +192,6 @@ pub async fn google_list_docs(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_link_doc(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
@@ -217,7 +206,6 @@ pub async fn google_link_doc(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_add_book_from_doc(
     app_state_holder: State<'_, AppStateHolder>,
     workspace_root: String,
@@ -248,7 +236,6 @@ pub async fn google_add_book_from_doc(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_sync_doc(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
@@ -278,7 +265,6 @@ pub async fn google_sync_doc(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_unlink_doc(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
@@ -292,7 +278,6 @@ pub async fn google_unlink_doc(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn google_sync_selected(
     app_state_holder: State<'_, AppStateHolder>,
     books: Vec<BookInfo>,

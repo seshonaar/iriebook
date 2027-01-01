@@ -44,7 +44,7 @@ export function usePublication(
       }
       setError(null);
       setView(result.data);
-      setPrepared(result.data.prepared_attempt);
+      setPrepared(result.data.prepared_attempt ?? null);
     } catch (caught) {
       setError(String(caught));
     } finally {
@@ -74,10 +74,10 @@ export function usePublication(
 
   const applyAction = useCallback((action: PublicationActionView) => {
     setView(action.view);
-    setPrepared(action.prepared);
-    setRun(action.run);
+    setPrepared(action.prepared ?? null);
+    setRun(action.run ?? null);
     setPreview(null);
-    setFailure(action.failure);
+    setFailure(action.failure ?? null);
     setError(null);
   }, []);
 

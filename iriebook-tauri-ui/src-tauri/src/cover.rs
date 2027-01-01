@@ -25,7 +25,6 @@ fn require_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_panel_state(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -40,7 +39,6 @@ pub fn cover_panel_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_associate_design(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -51,7 +49,6 @@ pub fn cover_associate_design(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_set_artwork(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -68,7 +65,6 @@ pub fn cover_set_artwork(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_clear_artwork(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -79,7 +75,6 @@ pub fn cover_clear_artwork(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_save_custom_variables(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -90,7 +85,6 @@ pub fn cover_save_custom_variables(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_save_fields(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -101,7 +95,6 @@ pub fn cover_save_fields(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_toggle_field_formatting(
     formatting: CoverFieldFormattingChoice,
     toggle: CoverFieldFormattingToggle,
@@ -110,7 +103,6 @@ pub fn cover_toggle_field_formatting(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_save_setup(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -128,7 +120,6 @@ pub fn cover_save_setup(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn cover_preview_front(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
@@ -145,7 +136,6 @@ pub async fn cover_preview_front(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_adopt_front(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
@@ -161,7 +151,6 @@ pub fn cover_adopt_front(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_profile_page_count(
     book_path: String,
     profile: PdfPageProfile,
@@ -170,7 +159,6 @@ pub fn cover_profile_page_count(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn cover_export_wrap(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
@@ -196,7 +184,6 @@ pub async fn cover_export_wrap(
 // ============= WORKSPACE COVER DESIGNS =============
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_designs_state(
     app_state_holder: State<AppStateHolder>,
 ) -> Result<CoverDesignsState, CoverPanelFailure> {
@@ -205,7 +192,6 @@ pub fn cover_designs_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_create(
     app_state_holder: State<AppStateHolder>,
     name: String,
@@ -215,7 +201,6 @@ pub fn cover_design_create(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_duplicate(
     app_state_holder: State<AppStateHolder>,
     from: String,
@@ -226,7 +211,6 @@ pub fn cover_design_duplicate(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_rename(
     app_state_holder: State<AppStateHolder>,
     from: String,
@@ -237,7 +221,6 @@ pub fn cover_design_rename(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_reset_to_default(
     app_state_holder: State<AppStateHolder>,
     name: String,
@@ -247,7 +230,6 @@ pub fn cover_design_reset_to_default(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_delete(
     app_state_holder: State<AppStateHolder>,
     name: String,
@@ -257,7 +239,6 @@ pub fn cover_design_delete(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_import(
     app_state_holder: State<AppStateHolder>,
     source: String,
@@ -273,7 +254,6 @@ pub fn cover_design_import(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cover_design_path(
     app_state_holder: State<AppStateHolder>,
     name: String,

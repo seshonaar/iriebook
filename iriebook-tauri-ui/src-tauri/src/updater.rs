@@ -27,7 +27,6 @@ pub enum UpdateProgress {
 
 /// Check for updates and install if available
 #[tauri::command]
-#[specta::specta]
 pub async fn check_for_updates(app: tauri::AppHandle) -> Result<(), String> {
     // Emit checking status
     let _ = UpdateProgressEvent(UpdateProgress::Checking).emit(&app);

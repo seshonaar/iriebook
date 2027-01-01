@@ -25,7 +25,6 @@ fn app_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_connections_view(
     state: State<'_, AppStateHolder>,
 ) -> Result<ConnectionSettingsView, String> {
@@ -37,7 +36,6 @@ pub async fn translation_connections_view(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_connections_upsert(
     state: State<'_, AppStateHolder>,
     draft: ConnectionDraft,
@@ -48,7 +46,6 @@ pub fn translation_connections_upsert(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_connections_remove(
     state: State<'_, AppStateHolder>,
     id: String,
@@ -59,7 +56,6 @@ pub fn translation_connections_remove(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_connections_duplicate(
     state: State<'_, AppStateHolder>,
     id: String,
@@ -70,7 +66,6 @@ pub fn translation_connections_duplicate(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_connections_set_role(
     state: State<'_, AppStateHolder>,
     role: String,
@@ -88,7 +83,6 @@ pub fn translation_connections_set_role(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_connections_discover_models(
     state: State<'_, AppStateHolder>,
     draft: ConnectionDraft,
@@ -100,7 +94,6 @@ pub async fn translation_connections_discover_models(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_connections_store_secret(
     state: State<'_, AppStateHolder>,
     id: String,
@@ -111,7 +104,6 @@ pub fn translation_connections_store_secret(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_connections_clear_secret(
     state: State<'_, AppStateHolder>,
     id: String,
@@ -121,7 +113,6 @@ pub fn translation_connections_clear_secret(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_generation_preview(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -134,7 +125,6 @@ pub fn translation_generation_preview(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_generation_regenerate(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -150,7 +140,6 @@ pub fn translation_generation_regenerate(
 /// Start or resume a run. Returns as soon as the run is scheduled; progress and the verdict
 /// arrive as events, so navigating away cannot silently abort a dispatched batch.
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_generation_start(
     app: tauri::AppHandle,
     state: State<'_, AppStateHolder>,
@@ -184,7 +173,6 @@ pub async fn translation_generation_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_generation_cancel(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -197,7 +185,6 @@ pub fn translation_generation_cancel(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_generation_acknowledge(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -211,7 +198,6 @@ pub fn translation_generation_acknowledge(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_generation_operations(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -226,7 +212,6 @@ pub async fn translation_generation_operations(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_generation_operation(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -242,7 +227,6 @@ pub async fn translation_generation_operation(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_generation_assembled(
     state: State<'_, AppStateHolder>,
     book_path: String,

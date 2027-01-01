@@ -307,7 +307,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const sourceOverlays = overlays.view?.spans.filter(span => span.side === "source") ?? [];
   const translationOverlays = overlays.view?.spans.filter(span => span.side === "translation") ?? [];
   const isDismissedFinding = (span: OverlaySpan) =>
-    span.kind === "finding" && span.finding_id !== null && dismissedFindings.has(span.finding_id);
+    span.kind === "finding" && span.finding_id != null && dismissedFindings.has(span.finding_id);
   const reviewFindings = translationOverlays.filter(span => span.kind === "finding" && !isDismissedFinding(span));
   const reviewIssues = translationOverlays.filter(span =>
     span.kind === "quote" || (span.kind === "finding" && !isDismissedFinding(span)));

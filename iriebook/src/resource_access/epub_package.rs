@@ -199,7 +199,7 @@ fn parse_container(xml: &[u8]) -> Result<String> {
     loop {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(event) | Event::Empty(event) if local_name(&event) == "rootfile" => {
-                let full_path = attribute(&event, "full-path", &reader)
+                let full_path = attribute(&event, "full-path")
                     .context("container rootfile is missing full-path")?;
                 return canonical_archive_path("", &full_path)
                     .map(|(path, _)| path)
@@ -238,24 +238,24 @@ fn parse_package_document(xml: &[u8], opf_path: &str) -> Result<ParsedPackage> {
                 let name = local_name(&event);
                 match name.as_str() {
                     "package" => {
-                        version = attribute(&event, "version", &reader);
+                        version = attribute(&event, "version");
                     }
                     "metadata" => in_metadata = true,
                     "manifest" => in_manifest = true,
                     "spine" => {
                         in_spine = true;
-                        spine_toc = attribute(&event, "toc", &reader);
+                        spine_toc = attribute(&event, "toc");
                     }
                     "item" if in_manifest => {
-                        let item = manifest_item_from(&event, &reader, &opf_dir)?;
+                        let item = manifest_item_from(&event, &opf_dir)?;
                         manifest.insert(item.id.clone(), item);
                     }
                     "itemref" if in_spine => {
-                        spine_refs.push(spine_ref_from(&event, &reader));
+                        spine_refs.push(spine_ref_from(&event));
                     }
                     "reference" => {
-                        if attribute(&event, "type", &reader).as_deref() == Some("cover") {
-                            guide_cover = attribute(&event, "href", &reader).and_then(|href| {
+                        if attribute(&event, "type").as_deref() == Some("cover") {
+                            guide_cover = attribute(&event, "href").and_then(|href| {
                                 canonical_archive_path(&opf_dir, &href)
                                     .ok()
                                     .map(|(path, _)| path)
@@ -266,11 +266,11 @@ fn parse_package_document(xml: &[u8], opf_path: &str) -> Result<ParsedPackage> {
                         active_text = Some(ActiveText {
                             field: name,
                             value: String::new(),
-                            scheme: attribute(&event, "scheme", &reader),
+                            scheme: attribute(&event, "scheme"),
                         });
                     }
                     "meta" if in_metadata => {
-                        metadata.meta.push(meta_from(&event, &reader));
+                        metadata.meta.push(meta_from(&event));
                         active_meta_index = Some(metadata.meta.len() - 1);
                         active_meta = Some(ActiveMeta {
                             value: String::new(),
@@ -283,15 +283,15 @@ fn parse_package_document(xml: &[u8], opf_path: &str) -> Result<ParsedPackage> {
                 let name = local_name(&event);
                 match name.as_str() {
                     "item" if in_manifest => {
-                        let item = manifest_item_from(&event, &reader, &opf_dir)?;
+                        let item = manifest_item_from(&event, &opf_dir)?;
                         manifest.insert(item.id.clone(), item);
                     }
                     "itemref" if in_spine => {
-                        spine_refs.push(spine_ref_from(&event, &reader));
+                        spine_refs.push(spine_ref_from(&event));
                     }
                     "reference" => {
-                        if attribute(&event, "type", &reader).as_deref() == Some("cover") {
-                            guide_cover = attribute(&event, "href", &reader).and_then(|href| {
+                        if attribute(&event, "type").as_deref() == Some("cover") {
+                            guide_cover = attribute(&event, "href").and_then(|href| {
                                 canonical_archive_path(&opf_dir, &href)
                                     .ok()
                                     .map(|(path, _)| path)
@@ -299,7 +299,7 @@ fn parse_package_document(xml: &[u8], opf_path: &str) -> Result<ParsedPackage> {
                         }
                     }
                     "meta" if in_metadata => {
-                        metadata.meta.push(meta_from(&event, &reader));
+                        metadata.meta.push(meta_from(&event));
                     }
                     _ => {}
                 }
@@ -389,45 +389,41 @@ struct ActiveMeta {
     value: String,
 }
 
-fn manifest_item_from(
-    event: &BytesStart<'_>,
-    reader: &Reader<&[u8]>,
-    opf_dir: &str,
-) -> Result<ManifestItem> {
-    let id = attribute(event, "id", reader).unwrap_or_default();
-    let href = attribute(event, "href", reader).unwrap_or_default();
+fn manifest_item_from(event: &BytesStart<'_>, opf_dir: &str) -> Result<ManifestItem> {
+    let id = attribute(event, "id").unwrap_or_default();
+    let href = attribute(event, "href").unwrap_or_default();
     let (path, _) = canonical_archive_path(opf_dir, &href)
         .with_context(|| format!("Unsafe manifest href: {href}"))?;
     Ok(ManifestItem {
         id,
         path,
-        media_type: attribute(event, "media-type", reader),
-        properties: attribute(event, "properties", reader)
+        media_type: attribute(event, "media-type"),
+        properties: attribute(event, "properties")
             .map(|value| split_tokens(&value))
             .unwrap_or_default(),
     })
 }
 
-fn spine_ref_from(event: &BytesStart<'_>, reader: &Reader<&[u8]>) -> SpineRef {
+fn spine_ref_from(event: &BytesStart<'_>) -> SpineRef {
     SpineRef {
-        idref: attribute(event, "idref", reader).unwrap_or_default(),
-        linear: attribute(event, "linear", reader)
+        idref: attribute(event, "idref").unwrap_or_default(),
+        linear: attribute(event, "linear")
             .map(|value| !value.eq_ignore_ascii_case("no"))
             .unwrap_or(true),
-        properties: attribute(event, "properties", reader)
+        properties: attribute(event, "properties")
             .map(|value| split_tokens(&value))
             .unwrap_or_default(),
     }
 }
 
-fn meta_from(event: &BytesStart<'_>, reader: &Reader<&[u8]>) -> EpubMetaFacts {
+fn meta_from(event: &BytesStart<'_>) -> EpubMetaFacts {
     EpubMetaFacts {
-        id: attribute(event, "id", reader),
-        property: attribute(event, "property", reader),
-        name: attribute(event, "name", reader),
-        content: attribute(event, "content", reader),
+        id: attribute(event, "id"),
+        property: attribute(event, "property"),
+        name: attribute(event, "name"),
+        content: attribute(event, "content"),
         value: None,
-        refines: attribute(event, "refines", reader),
+        refines: attribute(event, "refines"),
     }
 }
 
@@ -498,21 +494,21 @@ fn parse_nav(xml: &[u8], nav_path: &str) -> Result<Vec<EpubTocEntry>> {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(event) => match local_name(&event).as_str() {
                 "nav" => {
-                    let epub_type = attribute(&event, "epub:type", &reader)
-                        .or_else(|| attribute(&event, "type", &reader));
-                    let role = attribute(&event, "role", &reader);
+                    let epub_type =
+                        attribute(&event, "epub:type").or_else(|| attribute(&event, "type"));
+                    let role = attribute(&event, "role");
                     in_toc =
                         epub_type.as_deref() == Some("toc") || role.as_deref() == Some("doc-toc");
                 }
                 "ol" if in_toc => list_depth += 1,
                 "a" if in_toc => {
-                    let href = attribute(&event, "href", &reader).unwrap_or_default();
+                    let href = attribute(&event, "href").unwrap_or_default();
                     link = Some((href, String::new()));
                 }
                 _ => {}
             },
             Event::Empty(event) if local_name(&event) == "a" && in_toc => {
-                let href = attribute(&event, "href", &reader).unwrap_or_default();
+                let href = attribute(&event, "href").unwrap_or_default();
                 push_toc_entry(
                     &mut entries,
                     &base,
@@ -574,9 +570,7 @@ fn parse_ncx(xml: &[u8], ncx_path: &str) -> Result<Vec<EpubTocEntry>> {
                 "navpoint" => stack.push(NcxPoint::default()),
                 "navlabel" => in_nav_label = true,
                 "content" => {
-                    if let (Some(point), Some(src)) =
-                        (stack.last_mut(), attribute(&event, "src", &reader))
-                    {
+                    if let (Some(point), Some(src)) = (stack.last_mut(), attribute(&event, "src")) {
                         point.src = Some(src);
                     }
                 }
@@ -584,8 +578,7 @@ fn parse_ncx(xml: &[u8], ncx_path: &str) -> Result<Vec<EpubTocEntry>> {
             },
             Event::Empty(event) => {
                 if local_name(&event) == "content"
-                    && let (Some(point), Some(src)) =
-                        (stack.last_mut(), attribute(&event, "src", &reader))
+                    && let (Some(point), Some(src)) = (stack.last_mut(), attribute(&event, "src"))
                 {
                     point.src = Some(src);
                 }
@@ -767,8 +760,8 @@ fn read_encryption(archive: &mut ZipArchive<File>) -> Result<Vec<EpubEncryptionE
     loop {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(event) | Event::Empty(event) => match local_name(&event).as_str() {
-                "encryptionmethod" => algorithm = attribute(&event, "Algorithm", &reader),
-                "cipherreference" => path = attribute(&event, "URI", &reader),
+                "encryptionmethod" => algorithm = attribute(&event, "Algorithm"),
+                "cipherreference" => path = attribute(&event, "URI"),
                 _ => {}
             },
             Event::End(event) => {
@@ -818,8 +811,7 @@ fn general_ref_value(event: &BytesRef<'_>) -> Option<String> {
     if let Ok(Some(character)) = event.resolve_char_ref() {
         return Some(character.to_string());
     }
-    let name = event.decode().ok()?;
-    let value = match name.as_ref() {
+    let value = match event.as_ref() {
         "amp" => "&",
         "lt" => "<",
         "gt" => ">",
@@ -831,33 +823,32 @@ fn general_ref_value(event: &BytesRef<'_>) -> Option<String> {
 }
 
 fn text_value(event: &BytesText<'_>) -> String {
-    let decoded = event.decode().unwrap_or_default().into_owned();
-    quick_xml::escape::unescape(&decoded)
+    let decoded = event.as_ref();
+    quick_xml::escape::unescape(decoded)
         .map(|value| value.into_owned())
-        .unwrap_or(decoded)
+        .unwrap_or_else(|_| decoded.to_string())
 }
 
 fn local_name(event: &BytesStart<'_>) -> String {
-    String::from_utf8_lossy(event.local_name().as_ref()).to_ascii_lowercase()
+    event.local_name().as_ref().to_ascii_lowercase()
 }
 
 fn local_name_from_end(event: &quick_xml::events::BytesEnd<'_>) -> String {
-    String::from_utf8_lossy(event.local_name().as_ref()).to_ascii_lowercase()
+    event.local_name().as_ref().to_ascii_lowercase()
 }
 
-fn attribute(event: &BytesStart<'_>, name: &str, reader: &Reader<&[u8]>) -> Option<String> {
+fn attribute(event: &BytesStart<'_>, name: &str) -> Option<String> {
     event
         .attributes()
         .flatten()
         .find(|attribute| {
             let key = attribute.key.as_ref();
             let local = attribute.key.local_name();
-            key == name.as_bytes()
-                || local.as_ref() == name.rsplit(':').next().unwrap_or(name).as_bytes()
+            key == name || local.as_ref() == name.rsplit(':').next().unwrap_or(name)
         })
         .and_then(|attribute| {
             attribute
-                .decode_and_unescape_value(reader.decoder())
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .ok()
                 .map(|value| value.into_owned())
         })

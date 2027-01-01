@@ -124,7 +124,7 @@ export function TranslationAssessmentPanel({
       if (result.state === "applied") {
         const start = preview.navigation_start;
         const replacement = preview.replacement;
-        const target = saved && start !== null && replacement !== null
+        const target = saved && start != null && replacement != null
           && saved.text.slice(start, start + replacement.length) === replacement
           ? { from: start, to: start + replacement.length, label: finding.target ?? finding.id }
           : null;

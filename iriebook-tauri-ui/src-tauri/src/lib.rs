@@ -90,6 +90,9 @@ use state::{AppStateHolder, GoogleAuthState};
 
 fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
+        // Keep the UI's Result envelope and unified serde type shapes.
+        .error_handling(tauri_specta::ErrorHandlingMode::Result)
+        .disable_serde_phases()
         .commands(tauri_specta::collect_commands![
             // Infrastructure: session, dialogs, utilities
             infrastructure::load_session,
@@ -314,7 +317,7 @@ pub fn run() {
         .manage(AppStateHolder::new())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
-            builder.mount_events(app);
+            builder.mount_events(app)?;
             Ok(())
         })
         .run(tauri::generate_context!())

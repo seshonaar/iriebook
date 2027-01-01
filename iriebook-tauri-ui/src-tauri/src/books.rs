@@ -19,7 +19,6 @@ use tauri_specta::Event;
 // ============= SCANNING =============
 
 #[tauri::command]
-#[specta::specta]
 pub fn scan_books(
     app: tauri::AppHandle,
     path: String,
@@ -51,7 +50,6 @@ pub(crate) fn bind_cover_events(app: &tauri::AppHandle, app_state_holder: &AppSt
 // ============= COVER IMAGES =============
 
 #[tauri::command]
-#[specta::specta]
 pub fn load_cover_image(
     cover_path: Option<String>,
     app_state_holder: State<AppStateHolder>,
@@ -79,7 +77,6 @@ pub fn load_cover_image(
 // ============= METADATA =============
 
 #[tauri::command]
-#[specta::specta]
 pub fn load_book_metadata(book_path: String) -> Result<BookMetadata, String> {
     let path = PathBuf::from(book_path);
     load_metadata(&path)
@@ -88,14 +85,12 @@ pub fn load_book_metadata(book_path: String) -> Result<BookMetadata, String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn save_book_metadata(book_path: String, metadata: BookMetadata) -> Result<(), String> {
     let path = PathBuf::from(book_path);
     save_metadata(&path, &metadata).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn load_book_config_file(book_path: String) -> Result<BookConfig, String> {
     let path = PathBuf::from(book_path);
     load_book_config(&path)
@@ -104,28 +99,24 @@ pub fn load_book_config_file(book_path: String) -> Result<BookConfig, String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn save_book_config_file(book_path: String, config: BookConfig) -> Result<(), String> {
     let path = PathBuf::from(book_path);
     save_book_config(&path, &config).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_book_style_options(book_path: String) -> Result<BookStyleOptions, String> {
     let path = PathBuf::from(book_path);
     iriebook_ui_common::get_book_style_options(&path)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn save_book_style_options(book_path: String, options: BookStyleOptions) -> Result<(), String> {
     let path = PathBuf::from(book_path);
     iriebook_ui_common::save_book_style_options(&path, &options)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn replace_cover_image(
     app: tauri::AppHandle,
     book_path: String,
@@ -146,7 +137,6 @@ pub fn replace_cover_image(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_book_pdf_profile(
     book_path: String,
     app_state_holder: State<AppStateHolder>,
@@ -157,7 +147,6 @@ pub fn get_book_pdf_profile(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_book_pdf_profile_document(
     book_path: String,
     app_state_holder: State<AppStateHolder>,
@@ -168,7 +157,6 @@ pub fn get_book_pdf_profile_document(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_book_pdf_profile_defaults(
     app_state_holder: State<AppStateHolder>,
 ) -> PdfProfileDocument {
@@ -177,7 +165,6 @@ pub fn get_book_pdf_profile_defaults(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn save_book_pdf_profile_document(
     book_path: String,
     document: PdfProfileDocument,
@@ -191,7 +178,6 @@ pub fn save_book_pdf_profile_document(
 // ============= BOOK VIEWING =============
 
 #[tauri::command]
-#[specta::specta]
 pub async fn get_book_outputs(
     book_path: String,
     app_state_holder: State<'_, AppStateHolder>,
@@ -207,7 +193,6 @@ pub async fn get_book_outputs(
 // ============= PROCESSING =============
 
 #[tauri::command]
-#[specta::specta]
 pub async fn start_processing(
     app: tauri::AppHandle,
     app_state_holder: State<'_, AppStateHolder>,
@@ -236,7 +221,6 @@ pub async fn start_processing(
 // ============= COLLECTION CRUD =============
 
 #[tauri::command]
-#[specta::specta]
 pub fn add_book(
     state: State<'_, AppStateHolder>,
     workspace_root: String,
@@ -253,7 +237,6 @@ pub fn add_book(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn check_duplicate(
     workspace_root: String,
     md_filename: String,
@@ -264,7 +247,6 @@ pub fn check_duplicate(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn delete_book(book_path: String, workspace_root: String) -> Result<Vec<BookInfo>, String> {
     let book = PathBuf::from(book_path);
     let workspace = PathBuf::from(workspace_root);
@@ -273,7 +255,6 @@ pub fn delete_book(book_path: String, workspace_root: String) -> Result<Vec<Book
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn change_book_file(
     book_path: String,
     new_source: String,
@@ -287,7 +268,6 @@ pub fn change_book_file(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_book_analysis(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -303,13 +283,11 @@ pub fn get_book_analysis(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_autocomplete_authors(books: Vec<BookInfo>) -> Result<Vec<String>, String> {
     Ok(collect_distinct_authors(&books))
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_autocomplete_series(books: Vec<BookInfo>) -> Result<Vec<String>, String> {
     Ok(collect_distinct_series(&books))
 }

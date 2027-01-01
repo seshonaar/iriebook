@@ -23,7 +23,7 @@ export function registerEditorialInput(library: string, reserve: () => Promise<E
   return () => { buffers.delete(key); };
 }
 
-async function withEditorialInputs<T extends { settlements: EditorGitOutcome[]; error: string | null }>(
+async function withEditorialInputs<T extends { settlements: EditorGitOutcome[]; error?: string | null }>(
   library: string,
   send: (inputs: EditorGitInput[]) => Promise<{ status: "ok"; data: T } | { status: "error"; error: string }>,
 ): Promise<T> {
@@ -66,7 +66,7 @@ export interface EditorialGitCompletion {
 
 export async function saveEditorialGit(library: string, message: string): Promise<EditorialGitCompletion> {
   const result = await withEditorialInputs(library, editors => commands.editorialGitSave({ workspace_path: library, message, editors }));
-  return { message: result.message ?? "", conflict: result.conflict };
+  return { message: result.message ?? "", conflict: result.conflict ?? null };
 }
 
 export async function switchEditorialLibrary(library: string, destination: string) {
@@ -76,5 +76,5 @@ export async function switchEditorialLibrary(library: string, destination: strin
 
 export async function getLatestEditorial(library: string): Promise<EditorialGitCompletion> {
   const result = await withEditorialInputs(library, editors => commands.editorialGetLatest({ workspace_path: library, editors }));
-  return { message: result.message ?? "", conflict: result.conflict };
+  return { message: result.message ?? "", conflict: result.conflict ?? null };
 }

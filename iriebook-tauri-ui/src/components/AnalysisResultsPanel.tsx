@@ -126,7 +126,7 @@ export function AnalysisResultsPanel() {
             {analysisData && !isLoading && (
               <>
                 <p className="text-sm text-muted-foreground">
-                  {analysisData.was_cached
+                  {analysisData.was_cached && analysisData.cache_timestamp !== null
                     ? formatTimeAgo(analysisData.cache_timestamp, t)
                     : t("analysis.cache.freshAnalysis")}
                 </p>

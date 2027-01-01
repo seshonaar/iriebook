@@ -99,10 +99,10 @@ fn prepare_epub_for_pandoc(epub: &Path) -> Result<Option<NamedTempFile>> {
     let mut needs_rewrite = false;
     for index in 0..source.len() {
         let mut entry = source.by_index(index)?;
-        if entry.name().ends_with('/') {
+        let name = entry.name()?.into_owned();
+        if name.ends_with('/') {
             continue;
         }
-        let name = entry.name().to_string();
         if !is_xhtml_entry(&name) {
             continue;
         }
@@ -126,7 +126,7 @@ fn prepare_epub_for_pandoc(epub: &Path) -> Result<Option<NamedTempFile>> {
         let mut writer = zip::ZipWriter::new(temp.reopen()?);
         for index in 0..source.len() {
             let mut entry = source.by_index(index)?;
-            let name = entry.name().to_string();
+            let name = entry.name()?.into_owned();
             let options = FileOptions::<()>::default().compression_method(if name == "mimetype" {
                 zip::CompressionMethod::Stored
             } else {

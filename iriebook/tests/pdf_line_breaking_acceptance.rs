@@ -339,7 +339,7 @@ fn justified_pdf_has_normal_line_breaking_and_header_contract() {
     let mut combined = String::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        if entry.name().ends_with(".xhtml") || entry.name().ends_with(".html") {
+        if entry.name().unwrap().ends_with(".xhtml") || entry.name().unwrap().ends_with(".html") {
             let mut content = String::new();
             entry.read_to_string(&mut content).unwrap();
             combined.push_str(&content);

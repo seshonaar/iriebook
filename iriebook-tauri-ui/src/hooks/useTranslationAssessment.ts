@@ -236,7 +236,7 @@ export function useTranslationAssessment(
     setError(null);
     setApplyStates(previous => ({
       ...previous,
-      [findingId]: { state: result.data.state as AssessmentApplyState["state"], message: result.data.message },
+      [findingId]: { state: result.data.state as AssessmentApplyState["state"], message: result.data.message ?? null },
     }));
     return result.data;
   }, [bookPath, reload]);

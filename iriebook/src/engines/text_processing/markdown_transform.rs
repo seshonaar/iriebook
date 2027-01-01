@@ -21,11 +21,11 @@ use crate::utilities::types::{
 };
 use chrono::Datelike;
 use nom::{
-    IResult,
+    IResult, Parser,
     branch::alt,
     bytes::complete::{tag, take_until},
     combinator::rest,
-    sequence::{preceded, tuple},
+    sequence::preceded,
 };
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -611,7 +611,7 @@ fn is_italic_line(line: &str) -> bool {
 /// Parse chapter heading with Unicode en-dash (–) separator
 fn parse_unicode_endash(input: &str) -> IResult<&str, (&str, &str)> {
     let (remaining, (prefix, subtitle)) =
-        tuple((take_until(" – "), preceded(tag(" – "), rest)))(input)?;
+        (take_until(" – "), preceded(tag(" – "), rest)).parse(input)?;
 
     Ok((remaining, (prefix, subtitle)))
 }
@@ -619,7 +619,7 @@ fn parse_unicode_endash(input: &str) -> IResult<&str, (&str, &str)> {
 /// Parse chapter heading with Unicode em-dash (—) separator
 fn parse_unicode_emdash(input: &str) -> IResult<&str, (&str, &str)> {
     let (remaining, (prefix, subtitle)) =
-        tuple((take_until(" — "), preceded(tag(" — "), rest)))(input)?;
+        (take_until(" — "), preceded(tag(" — "), rest)).parse(input)?;
 
     Ok((remaining, (prefix, subtitle)))
 }
@@ -627,7 +627,7 @@ fn parse_unicode_emdash(input: &str) -> IResult<&str, (&str, &str)> {
 /// Parse chapter heading with hyphen and spaces separator
 fn parse_hyphen_with_spaces(input: &str) -> IResult<&str, (&str, &str)> {
     let (remaining, (prefix, subtitle)) =
-        tuple((take_until(" - "), preceded(tag(" - "), rest)))(input)?;
+        (take_until(" - "), preceded(tag(" - "), rest)).parse(input)?;
 
     Ok((remaining, (prefix, subtitle)))
 }
@@ -635,7 +635,7 @@ fn parse_hyphen_with_spaces(input: &str) -> IResult<&str, (&str, &str)> {
 /// Parse chapter heading with hyphen (no spaces)
 fn parse_hyphen_no_spaces(input: &str) -> IResult<&str, (&str, &str)> {
     let (remaining, (prefix, subtitle)) =
-        tuple((take_until("-"), preceded(tag("-"), rest)))(input)?;
+        (take_until("-"), preceded(tag("-"), rest)).parse(input)?;
 
     Ok((remaining, (prefix, subtitle)))
 }
@@ -648,7 +648,8 @@ fn parse_chapter_with_dash(input: &str) -> IResult<&str, (&str, &str)> {
         parse_unicode_emdash,
         parse_hyphen_with_spaces,
         parse_hyphen_no_spaces,
-    ))(input)
+    ))
+    .parse(input)
 }
 
 /// Parse chapter heading content and extract title and optional subtitle

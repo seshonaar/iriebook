@@ -316,12 +316,13 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
     let mut documents = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        if !(entry.name().ends_with(".xhtml") || entry.name().ends_with(".html")) {
+        if !(entry.name().unwrap().ends_with(".xhtml") || entry.name().unwrap().ends_with(".html"))
+        {
             continue;
         }
         let mut xml = String::new();
         entry.read_to_string(&mut xml).unwrap();
-        documents.push((entry.name().to_string(), xml));
+        documents.push((entry.name().unwrap().to_string(), xml));
     }
     assert!(!documents.is_empty(), "published EPUB has no XHTML");
 

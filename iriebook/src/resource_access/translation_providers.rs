@@ -837,6 +837,7 @@ mod deterministic_behaviour_tests {
             credential: None,
             capabilities: ProviderKind::Deterministic.default_capabilities(),
             context_window: None,
+            reasoning_effort: None,
         }
     }
 

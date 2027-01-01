@@ -20,7 +20,6 @@ fn app_state(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_assessment_view(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -38,7 +37,6 @@ pub async fn translation_assessment_view(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_assessment_start(
     app: tauri::AppHandle,
     state: State<'_, AppStateHolder>,
@@ -68,7 +66,6 @@ pub async fn translation_assessment_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_assessment_cancel(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -81,7 +78,6 @@ pub fn translation_assessment_cancel(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_assessment_acknowledge(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -95,7 +91,6 @@ pub fn translation_assessment_acknowledge(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_assessment_preview(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -117,7 +112,6 @@ pub fn translation_assessment_preview(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn translation_assessment_apply(
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -139,7 +133,6 @@ pub fn translation_assessment_apply(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn translation_overlays(
     state: State<'_, AppStateHolder>,
     book_path: String,

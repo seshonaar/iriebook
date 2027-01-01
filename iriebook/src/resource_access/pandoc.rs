@@ -1898,16 +1898,23 @@ fn read_epub_entries(epub_path: &Path) -> Result<Vec<EpubEntry>, IrieBookError> 
                 source: std::io::Error::other(e),
             })?;
 
+        let name = entry
+            .name()
+            .map_err(|e| IrieBookError::FileRead {
+                path: epub_path.display().to_string(),
+                source: std::io::Error::other(e),
+            })?
+            .into_owned();
         let mut data = Vec::new();
         entry
             .read_to_end(&mut data)
             .map_err(|e| IrieBookError::FileRead {
-                path: format!("{}::{}", epub_path.display(), entry.name()),
+                path: format!("{}::{name}", epub_path.display()),
                 source: e,
             })?;
 
         entries.push(EpubEntry {
-            name: entry.name().to_string(),
+            name,
             data,
             compression: entry.compression(),
             unix_mode: entry.unix_mode(),
