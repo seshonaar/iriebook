@@ -327,6 +327,52 @@ fn source_update_batches_add_reasoning_on_top_and_use_the_raised_source_allowanc
         long_packing.batches[0].reserved_output_tokens,
         expected_useful + budget.reserved_reasoning
     );
+
+    // Many small batches each add the allowance on top of their own proportional answer.
+    let tight = ContextBudget {
+        context_window: 123,
+        reserved_output: 105,
+        reserved_reasoning: 5,
+        safety_headroom: 10,
+        protocol_overhead: 5,
+    };
+    let small_changes = SourceChanges
+        .diff(
+            "A.\n\nKeep one.\n\nB.\n\nKeep two.\n\nC.\n",
+            "X.\n\nKeep one.\n\nY.\n\nKeep two.\n\nZ.\n",
+        )
+        .unwrap();
+    assert_eq!(small_changes.changes.len(), 3);
+    let small_packing = match SourceUpdatePlanner
+        .plan(&SourceUpdatePlanningRequest {
+            changes: &small_changes,
+            budget: tight,
+            essential_input_tokens: 0,
+            per_change_context_tokens: 0,
+            estimator: "utf8_bytes/3_round_up",
+        })
+        .unwrap()
+    {
+        SourceUpdatePlanOutcome::Planned(packing) => packing,
+        other => panic!("expected one batch per small change: {other:?}"),
+    };
+    assert_eq!(small_packing.batches.len(), 3);
+    assert_eq!(
+        small_packing
+            .batches
+            .iter()
+            .map(|batch| (batch.index, batch.change_start, batch.change_end))
+            .collect::<Vec<_>>(),
+        vec![(0, 0, 1), (1, 1, 2), (2, 2, 3)]
+    );
+    assert!(
+        small_packing
+            .batches
+            .iter()
+            .all(|batch| batch.reserved_output_tokens == 6),
+        "every small source-update batch must reserve useful output 1 plus reasoning allowance 5: {:?}",
+        small_packing.batches
+    );
 }
 
 struct Fixture {
