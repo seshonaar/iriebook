@@ -50,6 +50,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseCoverOutput } from "./e2e-controls.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workspaceRoot = path.resolve(ui, "..");
@@ -366,24 +367,8 @@ async function openCoverPanel(driver, book) {
 }
 
 async function selectOutput(driver, profile) {
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    // The design selector also has an empty option. Identify the output
-    // selector by the saved profile ids, then set the requested value.
-    const select = await driver.executeScript(`
-      return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-        .find(element => [...element.options].some(option => option.value === "draft_2_digital")) ?? null;
-    `);
-    if (select) {
-      await driver.executeScript(
-        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-        select, profile);
-      await sleep(300);
-      return;
-    }
-    await sleep(150);
-  }
-  throw new Error(`cover output selector missing for ${profile || "ebook"}`);
+  await chooseCoverOutput(driver, profile, 20000);
+  await sleep(300);
 }
 
 async function reloadPanel(driver, profile = "draft_2_digital") {

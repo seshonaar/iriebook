@@ -36,6 +36,7 @@ import { Builder, By, Key, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption, comboboxByLabel, KIND_LABEL } from "./e2e-controls.js";
 import { openManuscript, openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -118,12 +119,12 @@ const startButton = By.xpath("//button[normalize-space()='Assess this chapter']"
 const statusState = By.css("[data-testid='assessment-status-state']");
 const reportSection = By.css("[data-testid='assessment-report']");
 const connectionName = By.xpath("//input[@aria-label='Name']");
-const kindSelect = By.xpath("//select[@aria-label='Kind']");
+const kindSelect = comboboxByLabel("Kind");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const endpointInput = By.xpath("//input[@aria-label='Endpoint']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
-const assessorRole = By.xpath("//select[@aria-label='Assessor']");
+const assessorRole = comboboxByLabel("Assessor");
 const savedFact = By.css("[data-testid='editor-saved']");
 
 function locatorHelpers(driver, workspace, connectionsFile) {
@@ -209,7 +210,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   const addStubConnection = async (name, endpoint) => {
     await openConnections();
     await (await locate(connectionName, 10000, "connection name input missing")).sendKeys(name);
-    await setSelectValue(kindSelect, "open_ai_compatible", "connection kind select missing");
+    await chooseSelectOption(driver, kindSelect, KIND_LABEL.open_ai_compatible, "connection kind select missing");
     await (await locate(modelInput, 10000, "connection model input missing")).sendKeys("stub-reviewer");
     await openAdvanced();
     await (await locate(endpointInput, 10000, "endpoint input missing")).sendKeys(endpoint);
@@ -234,8 +235,8 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       "the stub connection must hold no credential");
     return saved;
   };
-  const assignRole = async (roleLabel, connectionId) => {
-    await setSelectValue(By.xpath(`//select[@aria-label='${roleLabel}']`), connectionId, `${roleLabel} role select missing`);
+  const assignRole = async (roleLabel, connectionId, name) => {
+    await chooseSelectOption(driver, comboboxByLabel(roleLabel), name, `${roleLabel} role select missing`);
     await driver.wait(async () => {
       const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));
       return settings.roles[roleLabel.toLowerCase()] === connectionId;
@@ -404,7 +405,7 @@ try {
     const knowledgeBytes = readFileSync(w.knowledgePath, "utf8");
 
     const connection = await helpers.addStubConnection("Stub assessor", endpoint);
-    await helpers.assignRole("Assessor", connection.id);
+    await helpers.assignRole("Assessor", connection.id, "Stub assessor");
 
     // Nothing has been assessed yet, so no finding can be decorated, and the seeded retired
     // knowledge must not create terminology marks or knowledge ids.

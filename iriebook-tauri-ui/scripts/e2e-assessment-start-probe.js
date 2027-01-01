@@ -34,6 +34,7 @@ import { Builder, By, Key, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption, comboboxByLabel, KIND_LABEL } from "./e2e-controls.js";
 import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,12 +78,12 @@ function makeLibrary(name) {
 }
 
 const connectionName = By.xpath("//input[@aria-label='Name']");
-const kindSelect = By.xpath("//select[@aria-label='Kind']");
+const kindSelect = comboboxByLabel("Kind");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const endpointInput = By.xpath("//input[@aria-label='Endpoint']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
-const assessorRole = By.xpath("//select[@aria-label='Assessor']");
+const assessorRole = comboboxByLabel("Assessor");
 const startButton = By.xpath("//button[normalize-space()='Assess this chapter']");
 const statusState = By.css("[data-testid='assessment-status-state']");
 const reportSection = By.css("[data-testid='assessment-report']");
@@ -125,12 +126,7 @@ function helpers(driver, workspace, connectionsFile) {
     try { return (await driver.findElements(By.css("li[data-testid='book-item']"))).length; } catch { return -1; }
   };
   const setSelectValue = async (loc, value, m) => {
-    const element = await locate(loc, 10000, m);
-    await driver.executeScript(
-      "const s=arguments[0]; s.value=arguments[1];"
-      + "s.dispatchEvent(new Event('input',{bubbles:true}));"
-      + "s.dispatchEvent(new Event('change',{bubbles:true}));", element, value);
-    await driver.wait(async () => (await element.getAttribute("value")) === value, 5000, `${m} never took ${value}`);
+    await chooseSelectOption(driver, loc, value, m ?? "select option missing");
   };
   const openConnections = async () => {
     await openSettingsConnections(driver, press, locate);
@@ -194,7 +190,7 @@ function helpers(driver, workspace, connectionsFile) {
   const addStubConnection = async (name, endpoint) => {
     await openConnections();
     await (await locate(connectionName, 10000, "name input missing")).sendKeys(name);
-    await setSelectValue(kindSelect, "open_ai_compatible", "kind select missing");
+    await chooseSelectOption(driver, kindSelect, KIND_LABEL.open_ai_compatible, "kind select missing");
     await (await locate(modelInput, 10000, "model input missing")).sendKeys("stub-reviewer");
     await openAdvanced();
     await (await locate(endpointInput, 10000, "endpoint input missing")).sendKeys(endpoint);
@@ -208,7 +204,7 @@ function helpers(driver, workspace, connectionsFile) {
       saved = settings.connections.find(item => item.name === name);
       return saved && saved.kind === "open_ai_compatible";
     }, 15000, "the stub connection was not persisted");
-    await setSelectValue(assessorRole, saved.id, "assessor role select missing");
+    await chooseSelectOption(driver, assessorRole, name, "assessor role select missing");
     await driver.wait(async () => JSON.parse(readFileSync(connectionsFile(), "utf8")).roles.assessor === saved.id,
       15000, "the assessor role was not recorded");
     await closeConnections();

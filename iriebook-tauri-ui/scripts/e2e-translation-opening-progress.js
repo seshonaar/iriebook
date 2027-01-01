@@ -315,7 +315,7 @@ try {
         activeTab: document.querySelector("[role='tab'][aria-selected='true']")?.textContent?.trim() ?? null,
         opening: document.querySelector("[data-testid='editor-opening']")?.textContent?.trim() ?? null,
         alert: document.querySelector("[role='alert']")?.textContent?.trim() ?? null,
-        selectedEdition: document.querySelector("select[aria-label='Translation edition']")?.value ?? null,
+        selectedEdition: document.querySelector("button[role='combobox'][aria-label='Translation edition']")?.textContent?.replace(/\s+/g, " ").trim() ?? null,
         workspaces: document.querySelectorAll("section[aria-label='Bilingual editorial workspace']").length,
       };
     `);

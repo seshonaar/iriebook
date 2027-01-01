@@ -38,6 +38,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseSelectOption, selectedControlLabel } from "./e2e-controls.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workspaceRoot = path.resolve(ui, "..");
@@ -232,14 +233,7 @@ async function setInput(driver, locator, value, label) {
 }
 
 async function setSelect(driver, testId, value) {
-  const result = await driver.executeScript(`
-    const element = document.querySelector(arguments[0]);
-    if (!element) return false;
-    element.value = arguments[1];
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-    return element.value === arguments[1];
-  `, byTestId(testId), value);
-  assert.equal(result, true, `${testId} did not take ${value}`);
+  await chooseSelectOption(driver, By.css(byTestId(testId)), value, `${testId} did not take ${value}`);
 }
 
 async function fieldValue(driver, selector) {
@@ -700,12 +694,12 @@ try {
   await openEditor(driver);
   assert.equal(await fieldValue(driver, byTestId("pdf-profile-page-width")), "152",
     "reopen: width should be the saved value");
-  assert.equal(await fieldValue(driver, byTestId("pdf-profile-font-family")), "DejaVu Serif",
+  assert.equal(await selectedControlLabel(driver, By.css(byTestId("pdf-profile-font-family"))), "DejaVu Serif",
     "reopen: font should be the saved value");
   assert.equal(await fieldValue(driver, "#pdf-profile-isbn"), "978-0-00-000000-2",
     "reopen: ISBN should be the saved value");
   await press(driver, "pdf-profile-advanced-toggle");
-  assert.equal(await fieldValue(driver, byTestId("pdf-profile-engine")), "lualatex",
+  assert.equal(await selectedControlLabel(driver, By.css(byTestId("pdf-profile-engine"))), "lualatex",
     "reopen: engine should be the saved value");
   await press(driver, "pdf-profile-cancel");
   await waitEditorClosed(driver);
@@ -743,7 +737,7 @@ try {
   await press(driver, "pdf-profile-reset");
   await waitFor(async () => (await fieldValue(driver, byTestId("pdf-profile-page-width"))) === "148",
     10000, "reset: width should return to the Bookbite default");
-  assert.equal(await fieldValue(driver, byTestId("pdf-profile-font-family")), "Liberation Serif",
+  assert.equal(await selectedControlLabel(driver, By.css(byTestId("pdf-profile-font-family"))), "Liberation Serif",
     "reset: font should return to the default");
   await assertDefaultTitlePage(driver, "reset");
   assert.equal((await driver.findElements(By.css(byTestId("pdf-profile-unsaved")))).length, 1,

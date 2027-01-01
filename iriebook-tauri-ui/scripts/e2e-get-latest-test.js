@@ -437,7 +437,7 @@ try {
       "the pulled wording must not be adopted into the open editor");
     await refreshExternalChanges(helpers.press);
     await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the pulled manuscript against the checkpoint");
-    assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
+    assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li button[role='combobox']"))).length === 2,
       "the competing review must offer one wording choice per observed chapter");
     console.log("SCENARIO A3 ok: the pulled manuscript behind the open editor refused the next edit and stayed intact");
   } finally {
@@ -546,7 +546,7 @@ try {
 
     await refreshExternalChanges(helpers.press);
     await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the competing state");
-    assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
+    assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li button[role='combobox']"))).length === 2,
       "the competing review must offer one wording choice per observed chapter");
     console.log("SCENARIO C ok: failed settlement kept the pull dormant; Refresh surfaced the competing review");
   } finally {

@@ -16,6 +16,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseCoverOutput } from "./e2e-controls.js";
 
 const ui = path.resolve(import.meta.dirname, "..");
 const fixtureDir = process.env.COVER_FIXTURE_DIR || "/tmp/opencode/dc-native";
@@ -203,33 +204,9 @@ const waitState = (driver, id, expected, timeout = 30000) =>
 const text = async (driver, id) => (await driver.findElement(By.css(byTestId(id)))).getText();
 // Print controls only exist under a selected cover output; EPUB is the default view.
 const selectOutput = async (driver, profile) => {
-  const deadline = Date.now() + 20000;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      // The panel now has several selects (design, output, binding). Pick the
-      // one whose options include the requested profile instead of position.
-      const select = await driver.executeScript(`
-        return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-          .find(element => [...element.options].some(option => option.value === arguments[0])) ?? null;
-      `, profile);
-      if (!select) {
-        await new Promise(resolve => setTimeout(resolve, 150));
-        continue;
-      }
-      await driver.executeScript(
-        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-        select, profile);
-      await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
-        `print setup missing for ${profile}`);
-      return;
-    } catch (error) {
-      lastError = error;
-      if (!["StaleElementReferenceError", "NoSuchElementError"].includes(error.name)) throw error;
-      await new Promise(resolve => setTimeout(resolve, 150));
-    }
-  }
-  throw lastError ?? new Error(`cover output selector missing for ${profile}`);
+  await chooseCoverOutput(driver, profile, 20000);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+    `print setup missing for ${profile}`);
 };
 
 async function startDriver(library) {
@@ -483,14 +460,7 @@ try {
   // the adopted file stays the effective book-root cover. The ebook section (and
   // its adoption label) is hidden while a print output is selected, so switch
   // the output back to the ebook first.
-  const outputSelect = await reopened.executeScript(`
-    return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-      .find(element => [...element.options].some(option => option.value === "draft_2_digital")) ?? null;
-  `);
-  assert(outputSelect, "the cover output selector must still exist after reopen");
-  await reopened.executeScript(
-    "arguments[0].value = ''; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-    outputSelect);
+  await chooseCoverOutput(reopened, "", 20000, "the cover output selector must still exist after reopen");
   assert.equal(await readAttribute(reopened, "cover-adoption-state", "data-state"), "preview");
   assert.deepEqual(readFileSync(fixture.cover), adopted, "the adopted cover must survive the restart");
   console.log("REOPEN ok: labels, page count, export freshness and adopted file survived");

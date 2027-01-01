@@ -16,6 +16,7 @@ import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseCoverOutput } from "./e2e-controls.js";
 
 const ui = path.resolve(import.meta.dirname, "..");
 const fixtureDir = process.env.COVER_FIXTURE_DIR || "/tmp/opencode/dc-native";
@@ -176,31 +177,9 @@ const setInput = async (driver, id, value) => {
   throw lastError ?? new Error(`input missing: ${id}`);
 };
 const selectOutput = async (driver, profile) => {
-  const deadline = Date.now() + 20000;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      const select = await driver.executeScript(`
-        return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-          .find(element => [...element.options].some(option => option.value === arguments[0])) ?? null;
-      `, profile);
-      if (!select) {
-        await new Promise(resolve => setTimeout(resolve, 150));
-        continue;
-      }
-      await driver.executeScript(
-        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-        select, profile);
-      await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
-        `print setup missing for ${profile}`);
-      return;
-    } catch (error) {
-      lastError = error;
-      if (!["StaleElementReferenceError", "NoSuchElementError"].includes(error.name)) throw error;
-      await new Promise(resolve => setTimeout(resolve, 150));
-    }
-  }
-  throw lastError ?? new Error(`cover output selector missing for ${profile}`);
+  await chooseCoverOutput(driver, profile, 20000);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+    `print setup missing for ${profile}`);
 };
 
 async function bootAndOpenCover(library) {

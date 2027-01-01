@@ -35,6 +35,7 @@ import { Builder, By, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption, chooseSourceAssignment, comboboxByLabel, KIND_LABEL } from "./e2e-controls.js";
 import { openManuscript, openTool, refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -132,12 +133,12 @@ const statusFact = By.css("[data-testid='source-update-status']");
 const savedFact = By.css("[data-testid='editor-saved']");
 const acceptedFact = By.css("[data-testid='editor-accepted']");
 const nameInput = By.xpath("//input[@aria-label='Name']");
-const kindSelect = By.xpath("//select[@aria-label='Kind']");
+const kindSelect = comboboxByLabel("Kind");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const endpointInput = By.xpath("//input[@aria-label='Endpoint']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
-const translatorRole = By.xpath("//select[@aria-label='Translator']");
+const translatorRole = comboboxByLabel("Translator");
 const button = text => By.xpath(`//button[normalize-space()='${text}']`);
 const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[@aria-label='${text}']`);
 const coverageRow = id => By.css(`[data-testid='source-coverage-${id}']`);
@@ -199,12 +200,7 @@ async function settleToasts() {
   }
 }
 async function setSelectValue(locator, value, message) {
-  const element = await locate(locator, 10000, message);
-  await driver.executeScript(
-    "const s=arguments[0]; s.value=arguments[1];"
-    + "s.dispatchEvent(new Event('input',{bubbles:true}));"
-    + "s.dispatchEvent(new Event('change',{bubbles:true}));", element, value);
-  await driver.wait(async () => (await element.getAttribute("value")) === value, 5000, `${message} never took ${value}`);
+  await chooseSelectOption(driver, locator, value, message);
 }
 async function openTranslations() {
   await settleToasts();
@@ -282,7 +278,7 @@ async function adoptSections(values) {
     await locate(By.css(`[data-testid='editor-source-assignment-${index}']`), 20000, `assignment ${index} missing`);
   }
   for (let index = 0; index < values.length; index++) {
-    await setSelectValue(By.css(`[data-testid='editor-source-assignment-${index}']`), values[index], `assignment ${index}`);
+    await chooseSourceAssignment(driver, By.css(`[data-testid='editor-source-assignment-${index}']`), values[index], `assignment ${index}`);
   }
   await press(button("Preview publication order"));
   await locate(By.css("[data-testid='editor-source-publication-order']"), 20000, "publication order plan did not appear");
@@ -366,7 +362,7 @@ async function sourceUpdateMarks() {
 async function addStubConnection() {
   await openSettingsConnections(driver, press, locate);
   await (await locate(nameInput, 15000, "connection name input missing")).sendKeys("Stub updater");
-  await setSelectValue(kindSelect, "open_ai_compatible", "connection kind select missing");
+  await chooseSelectOption(driver, kindSelect, KIND_LABEL.open_ai_compatible, "connection kind select missing");
   await (await locate(modelInput, 15000, "connection model input missing")).sendKeys("stub-updater");
   const advanced = await locate(By.css("[data-testid='advanced-settings']"), 10000, "advanced settings missing");
   if ((await driver.executeScript("return arguments[0].open", advanced)) !== true) await press(By.css("[data-testid='advanced-settings'] > summary"));
@@ -378,7 +374,7 @@ async function addStubConnection() {
     && JSON.parse(readFileSync(connectionsFile, "utf8")).connections.some(item => item.name === "Stub updater"),
     20000, "the stub connection was not persisted");
   const connection = JSON.parse(readFileSync(connectionsFile, "utf8")).connections.find(item => item.name === "Stub updater");
-  await setSelectValue(translatorRole, connection.id, "translator role select missing");
+  await chooseSelectOption(driver, translatorRole, connection.name, "translator role select missing");
   await driver.wait(() => JSON.parse(readFileSync(connectionsFile, "utf8")).roles.translator === connection.id,
     15000, "the backend never recorded the translator role");
   await closeSettings(driver, press);

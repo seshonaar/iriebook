@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseCoverOutput } from "./e2e-controls.js";
 
 const expectation = process.env.BLURB_EXPECT ?? "fixed";
 assert.ok(["broken", "fixed"].includes(expectation), `BLURB_EXPECT must be broken or fixed: ${expectation}`);
@@ -238,36 +239,11 @@ async function openCoverPanel(driver, book) {
 }
 
 async function selectOutput(driver, profile) {
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    const select = await driver.executeScript(`
-      return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-        .find(element => [...element.options].some(option => option.value === arguments[0])) ?? null;
-    `, profile);
-    if (select) {
-      await driver.executeScript(
-        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-        select, profile);
-      await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
-        `print setup missing for ${profile}`);
-      await driver.wait(until.elementLocated(By.css(byTestId("cover-export-state"))), 20000,
-        `panel state missing for ${profile}`);
-      return;
-    }
-    await sleep(150);
-  }
-  const dump = await driver.executeScript(`
-    return {
-      selects: [...document.querySelectorAll("[data-testid='cover-panel'] select")].map(select => ({
-        disabled: select.disabled,
-        options: [...select.options].map(option => ({ value: option.value, text: option.textContent })),
-      })),
-      panel: document.querySelector("[data-testid='cover-panel']")?.innerText.slice(0, 1200) ?? null,
-      error: document.querySelector("[data-testid='cover-error']")?.innerText ?? null,
-    };
-  `);
-  console.error(`[DEBUG] output selector dump: ${JSON.stringify(dump)}`);
-  throw new Error(`cover output selector missing for ${profile}`);
+  await chooseCoverOutput(driver, profile, 20000);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+    `print setup missing for ${profile}`);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-export-state"))), 20000,
+    `panel state missing for ${profile}`);
 }
 
 async function waitPageCount(driver, expected, label) {

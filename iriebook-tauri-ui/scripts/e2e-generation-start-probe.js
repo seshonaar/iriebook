@@ -24,6 +24,7 @@ import { Builder, By, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption, comboboxByLabel, KIND_LABEL } from "./e2e-controls.js";
 import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,11 +71,11 @@ const planSummary = By.css("[data-testid='plan-summary']");
 const statusText = By.css("[data-testid='generation-status']");
 const outcomeText = By.css("[data-testid='generation-outcome']");
 const connectionName = By.xpath("//input[@aria-label='Name']");
-const kindSelect = By.xpath("//select[@aria-label='Kind']");
+const kindSelect = comboboxByLabel("Kind");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
-const translatorRole = By.xpath("//select[@aria-label='Translator']");
+const translatorRole = comboboxByLabel("Translator");
 
 function helpers(driver, workspace, connectionsFile) {
   const locate = (loc, t = 20000, m) => driver.wait(until.elementLocated(loc), t, m ?? `Element not found: ${loc}`);
@@ -112,12 +113,7 @@ function helpers(driver, workspace, connectionsFile) {
     try { return (await driver.findElements(By.css("li[data-testid='book-item']"))).length; } catch { return -1; }
   };
   const setSelectValue = async (loc, value, m) => {
-    const element = await locate(loc, 10000, m);
-    await driver.executeScript(
-      "const s=arguments[0]; s.value=arguments[1];"
-      + "s.dispatchEvent(new Event('input',{bubbles:true}));"
-      + "s.dispatchEvent(new Event('change',{bubbles:true}));", element, value);
-    await driver.wait(async () => (await element.getAttribute("value")) === value, 5000, `${m} never took ${value}`);
+    await chooseSelectOption(driver, loc, value, m ?? "select option missing");
   };
   const openConnections = async () => {
     await openSettingsConnections(driver, press, locate);
@@ -176,7 +172,7 @@ function helpers(driver, workspace, connectionsFile) {
   const addEchoConnection = async name => {
     await openConnections();
     await (await locate(connectionName, 10000, "name input missing")).sendKeys(name);
-    await setSelectValue(kindSelect, "deterministic", "kind select missing");
+    await chooseSelectOption(driver, kindSelect, KIND_LABEL.deterministic, "kind select missing");
     await (await locate(modelInput, 10000, "model input missing")).sendKeys("deterministic/echo");
     await openAdvanced();
     await (await locate(contextWindowInput, 10000, "context window input missing")).sendKeys("8192");
@@ -189,7 +185,7 @@ function helpers(driver, workspace, connectionsFile) {
       saved = settings.connections.find(item => item.name === name);
       return saved && saved.kind === "deterministic";
     }, 15000, "the echo connection was not persisted");
-    await setSelectValue(translatorRole, saved.id, "translator role select missing");
+    await chooseSelectOption(driver, translatorRole, name, "translator role select missing");
     await driver.wait(async () => JSON.parse(readFileSync(connectionsFile(), "utf8")).roles.translator === saved.id,
       15000, "the translator role was not recorded");
     await closeConnections();

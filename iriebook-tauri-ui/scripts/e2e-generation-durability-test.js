@@ -35,6 +35,7 @@ import { Builder, By, Select, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption, comboboxByLabel, KIND_LABEL, waitForSelectedLabel } from "./e2e-controls.js";
 import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -78,11 +79,11 @@ const startButton = By.xpath("//button[@aria-label='Translate this chapter']");
 const stopButton = By.xpath("//button[@aria-label='Stop']");
 const regenerateButton = By.xpath("//button[@aria-label='Start a new translation attempt']");
 const nameInput = By.xpath("//input[@aria-label='Name']");
-const kindSelect = By.xpath("//select[@aria-label='Kind']");
+const kindSelect = comboboxByLabel("Kind");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
-const translatorRole = By.xpath("//select[@aria-label='Translator']");
+const translatorRole = comboboxByLabel("Translator");
 const planSummary = By.css("[data-testid='plan-summary']");
 const generationStatus = By.css("[data-testid='generation-status']");
 const generationProgress = By.css("[data-testid='generation-progress']");
@@ -223,18 +224,8 @@ function locatorHelpers(driver, connectionsFile) {
     await press(By.css(`[data-testid='chapter-${id}']`));
     await locate(generationSection, 15000);
   };
-  // A native <select> popup is not operable through WebKitWebDriver: clicking an
-  // option sometimes never fires the change event, so the controlled draft keeps the
-  // previous value. Drive the element's own change event instead, then verify the
-  // committed value. This is an environment limit, not a product bypass.
   const setSelectValue = async (loc, value, m) => {
-    const element = await locate(loc, 10000, m);
-    await driver.executeScript(
-      "const s=arguments[0]; s.value=arguments[1];"
-      + "s.dispatchEvent(new Event('input',{bubbles:true}));"
-      + "s.dispatchEvent(new Event('change',{bubbles:true}));", element, value);
-    await driver.wait(async () => (await element.getAttribute("value")) === value, 5000,
-      `${m ?? "select"} never took ${value}`);
+    await chooseSelectOption(driver, loc, value, m ?? "select option missing");
   };
   const advancedSettings = By.css("[data-testid='advanced-settings']");
   /** Advanced fields exist in the DOM while collapsed but are not interactable. */
@@ -256,7 +247,7 @@ function locatorHelpers(driver, connectionsFile) {
   const addConnection = async (name, model, expectedModel = model) => {
     await openConnections();
     await (await locate(nameInput, 10000, "connection name input missing")).sendKeys(name);
-    await setSelectValue(kindSelect, "deterministic", "connection kind select missing");
+    await chooseSelectOption(driver, kindSelect, KIND_LABEL.deterministic, "connection kind select missing");
     if (model) await (await locate(modelInput, 10000, "connection model input missing")).sendKeys(model);
     await openAdvanced();
     await (await locate(contextWindowInput, 10000, "context window input missing")).sendKeys("8192");
@@ -275,15 +266,8 @@ function locatorHelpers(driver, connectionsFile) {
     return { rowTestId, credential };
   };
   const assignTranslator = async name => {
-    const role = await locate(translatorRole, 10000, "translator role select missing");
-    const options = await role.findElements(By.css("option"));
-    let id = null;
-    for (const option of options) if ((await option.getText()).trim() === name) id = await option.getAttribute("value");
-    assert.ok(id, `the translator role must offer ${name}`);
-    await setSelectValue(translatorRole, id, "translator role select missing");
-    await driver.wait(async () => (await driver.executeScript(
-      "return arguments[0].selectedOptions[0]?.textContent?.trim()", await locate(translatorRole))) === name,
-      10000, `translator role was not assigned to ${name}`);
+    await chooseSelectOption(driver, translatorRole, name, "translator role select missing");
+    await waitForSelectedLabel(driver, translatorRole, name, `translator role was not assigned to ${name}`);
     // The role select reflects the backend's view, so this is durable state, not local state.
     await driver.wait(async () => {
       const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));

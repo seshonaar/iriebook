@@ -197,7 +197,8 @@ try {
   const created = await createTranslationEdition(driver, {
     name: "Literary English", folder: "english", sourceName: originalName,
   });
-  assert.ok(created.activeValue !== "" && created.activeText,
+  assert.ok(created.activeText && created.activeText !== "Choose an edition"
+    && created.activeText !== "No translation editions in this library yet.",
     `creation did not open the new edition on Translations: ${JSON.stringify(created)}`);
   assert.match(created.activeHeader, /Literary English/,
     `creation did not make the new edition active: ${JSON.stringify(created.activeHeader)}`);

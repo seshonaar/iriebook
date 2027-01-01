@@ -38,6 +38,7 @@ import { Builder, By, Key, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption, comboboxByLabel, KIND_LABEL } from "./e2e-controls.js";
 import { openManuscript, openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,12 +89,12 @@ const verdict = By.css("[data-testid='assessment-verdict']");
 const outdatedBanner = By.css("[data-testid='assessment-outdated']");
 const emptyState = By.css("[data-testid='assessment-empty']");
 const connectionName = By.xpath("//input[@aria-label='Name']");
-const kindSelect = By.xpath("//select[@aria-label='Kind']");
+const kindSelect = comboboxByLabel("Kind");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const endpointInput = By.xpath("//input[@aria-label='Endpoint']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
-const assessorRole = By.xpath("//select[@aria-label='Assessor']");
+const assessorRole = comboboxByLabel("Assessor");
 const savedFact = By.css("[data-testid='editor-saved']");
 const rowSelector = By.css("li[data-testid^='assessment-finding-']");
 
@@ -154,13 +155,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       20000, "workspace never became visible");
   };
   const setSelectValue = async (loc, value, m) => {
-    const element = await locate(loc, 10000, m);
-    await driver.executeScript(
-      "const s=arguments[0]; s.value=arguments[1];"
-      + "s.dispatchEvent(new Event('input',{bubbles:true}));"
-      + "s.dispatchEvent(new Event('change',{bubbles:true}));", element, value);
-    await driver.wait(async () => (await element.getAttribute("value")) === value, 5000,
-      `${m ?? "select"} never took ${value}`);
+    await chooseSelectOption(driver, loc, value, m ?? "select option missing");
   };
   const openConnections = async () => {
     await openSettingsConnections(driver, press, locate);
@@ -181,7 +176,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   const addStubConnection = async (name, endpoint) => {
     await openConnections();
     await (await locate(connectionName, 10000, "connection name input missing")).sendKeys(name);
-    await setSelectValue(kindSelect, "open_ai_compatible", "connection kind select missing");
+    await chooseSelectOption(driver, kindSelect, KIND_LABEL.open_ai_compatible, "connection kind select missing");
     await (await locate(modelInput, 10000, "connection model input missing")).sendKeys("stub-reviewer");
     await openAdvanced();
     await (await locate(endpointInput, 10000, "endpoint input missing")).sendKeys(endpoint);
@@ -205,7 +200,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     return saved;
   };
   const assignRole = async (roleLabel, connectionId, name) => {
-    await setSelectValue(By.xpath(`//select[@aria-label='${roleLabel}']`), connectionId, `${roleLabel} role select missing`);
+    await chooseSelectOption(driver, comboboxByLabel(roleLabel), name, `${roleLabel} role select missing`);
     await driver.wait(async () => {
       const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));
       const role = roleLabel.toLowerCase();

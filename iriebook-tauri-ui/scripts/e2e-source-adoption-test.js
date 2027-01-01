@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSourceAssignment, selectedControlLabel } from "./e2e-controls.js";
 import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -119,22 +120,7 @@ async function rows() {
   try { return await driver.findElements(By.css("li[data-testid='book-item']")); }
   catch (error) { if (error.name === "StaleElementReferenceError") return []; throw error; }
 }
-async function selectValue(select) {
-  return driver.executeScript("return arguments[0].value", select);
-}
-async function selectLabel(select) {
-  return driver.executeScript("return arguments[0].options[arguments[0].selectedIndex].textContent", select);
-}
-async function chooseOption(select, value) {
-  // Native <select> popups are not operable through WebKitWebDriver; drive the
-  // element's own change event and verify the committed value on the select.
-  await driver.executeScript(
-    "const s=arguments[0]; s.value=arguments[1];"
-    + "s.dispatchEvent(new Event('input',{bubbles:true}));"
-    + "s.dispatchEvent(new Event('change',{bubbles:true}));", select, value);
-  await driver.wait(async () => (await selectValue(select)) === value, 5000,
-    `Assignment select did not take ${value}`);
-}
+
 async function visibleTranslationEditor() {
   const contents = await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"));
   for (const content of contents) {
@@ -180,11 +166,12 @@ async function adoptRound(assignments, planChecks) {
   await press(button("Preview refreshed source structure"));
   for (const { index } of assignments) await locate(assignmentSelect(index), 10000, `Assignment select ${index} missing`);
   for (const { index, value, expectLabel } of assignments) {
-    const select = await locate(assignmentSelect(index));
-    assert.equal(await selectValue(select), "", `Assignment ${index} was preselected`);
-    await chooseOption(select, value);
+    const locator = assignmentSelect(index);
+    assert.equal(await selectedControlLabel(driver, locator), "Choose explicitly…",
+      `Assignment ${index} was preselected`);
+    await chooseSourceAssignment(driver, locator, value, `Assignment ${index}`);
     if (expectLabel) {
-      assert.match(await selectLabel(select), expectLabel,
+      assert.match(await selectedControlLabel(driver, locator), expectLabel,
         `Assignment ${index} option label must identify the operation`);
     }
   }

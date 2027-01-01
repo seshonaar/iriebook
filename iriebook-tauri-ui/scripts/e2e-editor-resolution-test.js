@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption } from "./e2e-controls.js";
 import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -186,10 +187,13 @@ try {
   console.log("PASS 3: Refresh captured the competing revision with both observed chapters");
 
   // ---- Incomplete resolution is refused; the form survives ----------------
-  const selects = await reviewElement.findElements(By.css("ol li select"));
-  assert.equal(selects.length, 2, "Expected one wording choice per observed chapter");
-  await selects[0].click();
-  await (await selects[0].findElement(By.css("option[value='local']"))).click();
+  const choiceSelectors = index => By.css(
+    `section[data-testid='editor-review-pending'] ol li:nth-child(${index + 1}) button[role='combobox']`);
+  const triggers = await driver.findElements(By.css(
+    "section[data-testid='editor-review-pending'] ol li button[role='combobox']"));
+  assert.equal(triggers.length, 2, "Expected one wording choice per observed chapter");
+  await chooseSelectOption(driver, choiceSelectors(0), "Local checkpoint wording",
+    "wording choice for chapter one");
   await (await locate(button("Save explicit chapter resolution"))).click();
   await locate(alert, 10000, "Incomplete resolution produced no visible error");
   assert.ok((await (await locate(alert)).getText()).length > 0, "Refusal error was empty");
@@ -197,8 +201,8 @@ try {
   console.log("PASS 4: incomplete resolution refused visibly, evidence and form preserved");
 
   // ---- Complete: manual WebKit-typed wording for chapter two --------------
-  await selects[1].click();
-  await (await selects[1].findElement(By.css("option[value='manual']"))).click();
+  await chooseSelectOption(driver, choiceSelectors(1), "Assign external or manual wording",
+    "wording choice for chapter two");
   const manual = await locate(By.css("section[aria-label='External or manual chapter wording'] .cm-content"), 10000,
     "Manual wording editor did not appear");
   await typeIntoCodeMirror(manual, "Manually assigned wording for chapter two.");

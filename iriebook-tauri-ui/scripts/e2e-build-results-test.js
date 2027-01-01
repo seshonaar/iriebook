@@ -39,6 +39,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseCoverOutput } from "./e2e-controls.js";
 import { startFakeOAuthServer, stopFakeOAuthServer } from "./fake-oauth-server.js";
 import { startFakeGoogleDocsApi, stopFakeGoogleDocsApi } from "./fake-google-docs-api.js";
 
@@ -679,14 +680,7 @@ try {
   await clickControl(driver, By.css(byTestId("cover-panel-open")), "cover panel open");
   await driver.wait(until.elementLocated(By.css(byTestId("cover-panel"))), 20000,
     "the cover panel did not open");
-  const select = await driver.executeScript(`
-    return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-      .find(element => [...element.options].some(option => option.value === "draft_2_digital")) ?? null;
-  `);
-  assert(select, "cover output selector missing");
-  await driver.executeScript(
-    "arguments[0].value = ''; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-    select);
+  await chooseCoverOutput(driver, "", 20000, "cover output selector missing");
   await sleep(300);
   await press(driver, "cover-ebook-preview");
   await waitFor(driver, async () =>

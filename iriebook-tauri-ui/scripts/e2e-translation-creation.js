@@ -6,11 +6,12 @@
 
 import assert from "node:assert/strict";
 import { By, until } from "selenium-webdriver";
+import { comboboxByLabel } from "./e2e-controls.js";
 
 const tab = label => By.xpath(`//button[@role='tab' and normalize-space()='${label}']`);
 const button = label => By.xpath(`//button[normalize-space()='${label}']`);
 const workspace = By.css("section[aria-label='Bilingual editorial workspace']");
-const activeEdition = By.css("select[aria-label='Translation edition']");
+const activeEdition = comboboxByLabel("Translation edition");
 
 
 export async function switchTab(driver, label) {
@@ -51,16 +52,23 @@ export async function waitForTranslationWorkspace(driver, timeout = 20_000) {
   return workspace;
 }
 
-async function selectedOption(driver, select) {
+async function selectedOption(driver, control) {
   return driver.executeScript(`
-    const select = arguments[0];
-    const option = select.options?.[select.selectedIndex] ?? null;
+    const element = arguments[0];
+    if (element.tagName === "SELECT") {
+      const option = element.options?.[element.selectedIndex] ?? null;
+      return {
+        value: element.value ?? "",
+        text: option?.textContent?.trim() ?? "",
+        index: element.selectedIndex,
+      };
+    }
     return {
-      value: select.value ?? "",
-      text: option?.textContent?.trim() ?? select.getAttribute("aria-valuetext") ?? "",
-      index: select.options ? select.selectedIndex : null,
+      value: element.value ?? "",
+      text: (element.textContent ?? "").replace(/\s+/g, " ").trim(),
+      index: null,
     };
-  `, select);
+  `, control);
 }
 
 /**
@@ -111,16 +119,20 @@ export async function createTranslationEdition(driver, {
     10_000, "edition creation success toast did not appear");
   await waitForTab(driver, "Translations");
   await driver.wait(async () => {
-    const picker = await driver.findElements(activeEdition);
-    if (picker.length === 0) return false;
-    return (await picker[0].getAttribute("value")) !== "";
+    const pickers = await driver.findElements(activeEdition);
+    if (pickers.length === 0) return false;
+    try {
+      const text = await driver.executeScript(
+        "return (arguments[0].textContent ?? '').replace(/\\s+/g, ' ').trim();", pickers[0]);
+      return text !== "" && text !== "Choose an edition"
+        && text !== "No translation editions in this library yet.";
+    } catch { return false; }
   }, 10_000, "creation did not open the new edition on Translations");
   const active = await driver.executeScript(`
-    const select = document.querySelector("select[aria-label='Translation edition']");
-    const option = select?.options?.[select.selectedIndex] ?? null;
+    const picker = document.querySelector("button[role='combobox'][aria-label='Translation edition']");
     return {
-      value: select?.value ?? "",
-      text: option?.textContent?.trim() ?? "",
+      value: picker?.getAttribute("value") ?? "",
+      text: (picker?.textContent ?? "").replace(/\s+/g, " ").trim(),
       header: document.querySelector("header")?.innerText ?? "",
     };
   `);

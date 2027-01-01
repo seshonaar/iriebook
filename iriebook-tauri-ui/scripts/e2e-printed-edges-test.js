@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { chooseCoverOutput } from "./e2e-controls.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workspaceRoot = path.resolve(ui, "..");
@@ -294,36 +295,15 @@ async function openCoverPanel(driver, book) {
 }
 
 async function selectOutput(driver, profile) {
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    const select = await driver.executeScript(`
-      return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-        .find(element => [...element.options].some(option => option.value === arguments[0])) ?? null;
-    `, profile);
-    if (select) {
-      await driver.executeScript(
-        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-        select, profile);
-      await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
-        `print setup missing for ${profile}`);
-      await driver.wait(until.elementLocated(By.css(byTestId("cover-export-state"))), 20000,
-        `panel state missing for ${profile}`);
-      return;
-    }
-    await sleep(150);
-  }
-  throw new Error(`cover output selector missing for ${profile}`);
+  await chooseCoverOutput(driver, profile, 20000);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+    `print setup missing for ${profile}`);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-export-state"))), 20000,
+    `panel state missing for ${profile}`);
 }
 
 async function selectEbookOutput(driver) {
-  const select = await driver.executeScript(`
-    return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
-      .find(element => [...element.options].some(option => option.value === "draft_2_digital")) ?? null;
-  `);
-  assert(select, "the cover output selector must exist");
-  await driver.executeScript(
-    "arguments[0].value = ''; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-    select);
+  await chooseCoverOutput(driver, "", 20000, "the cover output selector must exist");
   await driver.wait(async () => (await driver.findElements(By.css(byTestId("cover-print-setup")))).length === 0,
     20000, "the print setup section must close for the ebook output");
 }

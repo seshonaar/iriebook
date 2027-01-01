@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { chooseSelectOption } from "./e2e-controls.js";
 import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const sha256 = text => createHash("sha256").update(text).digest("hex");
@@ -388,12 +389,14 @@ try {
   // the editor now chooses wording per observed chapter and publishes.
   const reviewPending = By.css("section[data-testid='editor-review-pending']");
   await locate(reviewPending, 10000, "captured-review resolution form did not appear");
-  const selects = await (await locate(reviewPending)).findElements(By.css("ol li select"));
-  assert.equal(selects.length, 2, "one wording choice per observed chapter");
-  await selects[0].click();
-  await (await selects[0].findElement(By.css("option[value='local']"))).click();
-  await selects[1].click();
-  await (await selects[1].findElement(By.css("option[value='observed']"))).click();
+  const choiceSelectors = index => By.css(
+    `section[data-testid='editor-review-pending'] ol li:nth-child(${index + 1}) button[role='combobox']`);
+  const triggers = await (await locate(reviewPending)).findElements(By.css("ol li button[role='combobox']"));
+  assert.equal(triggers.length, 2, "one wording choice per observed chapter");
+  await chooseSelectOption(driver, choiceSelectors(0), "Local checkpoint wording",
+    "wording choice for chapter one");
+  await chooseSelectOption(driver, choiceSelectors(1), "Observed canonical wording",
+    "wording choice for chapter two");
   await (await locate(button("Save explicit chapter resolution"))).click();
   await driver.wait(async () => {
     try { return !(await driver.findElements(reviewPending)).length; }
