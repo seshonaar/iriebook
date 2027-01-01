@@ -348,3 +348,6 @@ mod bindings_tests;
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod config_tests;
+#[cfg(test)]
+#[path = "tauri_package_versions_tests.rs"]
+mod tauri_package_versions_tests;
