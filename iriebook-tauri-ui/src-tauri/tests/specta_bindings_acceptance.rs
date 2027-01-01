@@ -1,0 +1,262 @@
+//! Acceptance for the Tauri Specta 2.0 stable migration: generated bindings
+//! completeness, unified type shape, Result envelope helper, events and the
+//! `mount_events` Result propagation in the Tauri builder.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::PathBuf;
+
+fn src_tauri_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn read(path: PathBuf) -> String {
+    fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+}
+
+fn section_between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
+    let after_start = source
+        .split_once(start)
+        .unwrap_or_else(|| panic!("missing section start: {start}"))
+        .1;
+    after_start
+        .split_once(end)
+        .unwrap_or_else(|| panic!("missing section end: {end}"))
+        .0
+}
+
+fn snake_to_camel(name: &str) -> String {
+    let mut camel = String::with_capacity(name.len());
+    let mut uppercase = false;
+    for character in name.chars() {
+        if character == '_' {
+            uppercase = true;
+        } else if uppercase {
+            camel.extend(character.to_uppercase());
+            uppercase = false;
+        } else {
+            camel.push(character);
+        }
+    }
+    camel
+}
+
+fn camel_to_kebab(name: &str) -> String {
+    let mut kebab = String::with_capacity(name.len() + 8);
+    for (index, character) in name.chars().enumerate() {
+        if character.is_uppercase() {
+            if index > 0 {
+                kebab.push('-');
+            }
+            kebab.extend(character.to_lowercase());
+        } else {
+            kebab.push(character);
+        }
+    }
+    kebab
+}
+
+fn lower_first(name: &str) -> String {
+    let mut characters = name.chars();
+    let Some(first) = characters.next() else {
+        return String::new();
+    };
+    let lower = first.to_lowercase().collect::<String>();
+    format!("{lower}{}", characters.as_str())
+}
+
+fn rust_collected_items(lib: &str, macro_name: &str) -> Vec<String> {
+    let start = if macro_name == "commands" {
+        ".commands(tauri_specta::collect_commands![".to_string()
+    } else {
+        ".events(tauri_specta::collect_events![".to_string()
+    };
+    let start_index = lib
+        .find(&start)
+        .unwrap_or_else(|| panic!("lib.rs missing {start}"))
+        + start.len();
+    let remainder = &lib[start_index..];
+    let end_offset = remainder
+        .find("])")
+        .unwrap_or_else(|| panic!("lib.rs missing end of {macro_name} collection"));
+    remainder[..end_offset]
+        .lines()
+        .map(|line| {
+            line.split("//")
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches(',')
+                .trim()
+        })
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| entry.rsplit("::").next().unwrap_or(entry).to_string())
+        .collect()
+}
+
+fn bindings_commands(bindings: &str) -> BTreeMap<String, String> {
+    let body = section_between(bindings, "export const commands = {", "\n};");
+    let mut commands = BTreeMap::new();
+    for line in body.lines() {
+        let trimmed = line.strip_prefix('\t').unwrap_or(line);
+        let Some((name, rest)) = trimmed.split_once(": (") else {
+            continue;
+        };
+        if !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
+        {
+            continue;
+        }
+        let invoke = rest
+            .split_once("__TAURI_INVOKE")
+            .and_then(|(_, after)| after.split_once("(\""))
+            .and_then(|(_, after)| after.split_once('"'))
+            .map(|(command, _)| command.to_string())
+            .unwrap_or_default();
+        assert!(
+            !invoke.is_empty(),
+            "generated command accessor {name} does not call __TAURI_INVOKE"
+        );
+        commands.insert(name.to_string(), invoke);
+    }
+    commands
+}
+
+fn bindings_events(bindings: &str) -> BTreeMap<String, String> {
+    let body = section_between(bindings, "export const events = {", "\n};");
+    let mut events = BTreeMap::new();
+    for line in body.lines() {
+        let trimmed = line.strip_prefix('\t').unwrap_or(line);
+        let Some((name, rest)) = trimmed.split_once(": makeEvent<") else {
+            continue;
+        };
+        let event_name = rest
+            .rsplit_once(">(\"")
+            .and_then(|(_, after)| after.split_once('"'))
+            .map(|(event, _)| event.to_string());
+        if let Some(event_name) = event_name {
+            events.insert(name.to_string(), event_name);
+        }
+    }
+    events
+}
+
+#[test]
+fn bindings_cover_every_registered_command_and_event_with_specta2_shape() {
+    let root = src_tauri_root();
+    let lib = read(root.join("src/lib.rs"));
+    let bindings = read(root.join("../src/bindings.ts"));
+
+    assert!(
+        bindings.starts_with("// This file has been generated by Tauri Specta."),
+        "bindings header must identify the stable Tauri Specta generator"
+    );
+
+    let registered_commands = rust_collected_items(&lib, "commands");
+    assert!(
+        registered_commands.len() >= 160,
+        "unexpectedly few registered commands: {}",
+        registered_commands.len()
+    );
+    let mut expected_commands = BTreeMap::new();
+    for function in &registered_commands {
+        expected_commands.insert(snake_to_camel(function), function.clone());
+    }
+    let generated_commands = bindings_commands(&bindings);
+    assert_eq!(
+        generated_commands.keys().collect::<BTreeSet<_>>(),
+        expected_commands.keys().collect::<BTreeSet<_>>(),
+        "generated commands must match the registered Tauri command set"
+    );
+    for (camel, function) in &expected_commands {
+        assert_eq!(
+            generated_commands.get(camel).map(String::as_str),
+            Some(function.as_str()),
+            "generated command {camel} must invoke {function}"
+        );
+        assert!(
+            bindings.contains(&format!("\t{camel}: (")),
+            "generated accessor {camel} must be a direct object property"
+        );
+    }
+
+    let registered_events = rust_collected_items(&lib, "events");
+    assert!(
+        registered_events.len() >= 19,
+        "unexpectedly few registered events: {}",
+        registered_events.len()
+    );
+    let mut expected_events = BTreeMap::new();
+    for event_type in &registered_events {
+        expected_events.insert(lower_first(event_type), camel_to_kebab(event_type));
+    }
+    let generated_events = bindings_events(&bindings);
+    assert_eq!(
+        generated_events, expected_events,
+        "generated events must match the registered Tauri event set and names"
+    );
+    assert!(
+        bindings.contains("export const tauriEvents = {")
+            && bindings.contains(
+                "windowThemeChanged: makeEvent<\"light\" | \"dark\">(\"tauri://theme-changed\")"
+            ),
+        "built-in Tauri events must be exposed through makeEvent"
+    );
+
+    // Stable Specta 2.0 shape: Result envelope helper, unified serde shapes and
+    // no legacy rc-style async command wrappers or serde phase twins.
+    assert!(bindings.contains("async function typedError<T, E>(result: Promise<T>)"));
+    assert!(bindings.contains("function makeEvent<TListen, TEmit = TListen>("));
+    assert!(bindings.contains("emitTo:"));
+    assert!(
+        bindings.contains("export type EditorAssignment = {\n\tsection_index: number,\n\tprevious?: string | null,\n};"),
+        "serde phases must stay disabled so optional fields share one unified shape"
+    );
+    assert!(
+        !bindings.contains("__makeEvents__") && !bindings.contains("async loadSession("),
+        "legacy rc async command wrappers must be gone"
+    );
+    assert!(
+        !bindings.contains("_Serialize") && !bindings.contains("_Deserialize"),
+        "serde phase duplicate types must be gone"
+    );
+}
+
+#[test]
+fn tauri_builder_keeps_result_envelope_and_propagates_mount_events_result() {
+    let root = src_tauri_root();
+    let lib = read(root.join("src/lib.rs"));
+
+    assert!(
+        lib.contains(".error_handling(tauri_specta::ErrorHandlingMode::Result)"),
+        "builder must keep the {{status,data}}/{{status,error}} command envelope"
+    );
+    assert!(
+        lib.contains(".disable_serde_phases()"),
+        "builder must keep one unified serde type shape"
+    );
+    assert!(
+        lib.contains("builder.mount_events(app)?;"),
+        "mount_events now returns a Result and setup must propagate it"
+    );
+    assert!(
+        !lib.contains("builder.mount_events(app);"),
+        "the old ignored mount_events result must not return"
+    );
+    let src = root.join("src");
+    let mut specta_attributes = Vec::new();
+    for entry in fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "rs") {
+            let source = read(path.clone());
+            if source.contains("#[specta::specta]") {
+                specta_attributes.push(path);
+            }
+        }
+    }
+    assert!(
+        specta_attributes.is_empty(),
+        "stable Specta 2.0 collects #[tauri::command] without the old attribute: {specta_attributes:?}"
+    );
+}
