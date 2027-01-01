@@ -448,8 +448,11 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     </Button>
   );
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
-  const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && chapter), editor.view?.revision ?? "", { kind: "chapter_draft", chapter: chapter?.id ?? "" });
-  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && editor.view), editor.view?.revision ?? "", { kind: "book" });
+  // A connection edit changes which provider/model the next draft uses, so refresh the
+  // auto-translation preview alongside the editor revision rather than keep a stale chapter copy.
+  const autoRevision = `${editor.view?.revision ?? ""}:${settingsRevision}`;
+  const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && chapter), autoRevision, { kind: "chapter_draft", chapter: chapter?.id ?? "" });
+  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && editor.view), autoRevision, { kind: "book" });
   const draftRunning = chapterAuto.running || chapterAuto.busy || bookAuto.running || bookAuto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
   const instructionsToolsOpen = chapterTab === "tools" && toolTab === "instructions";

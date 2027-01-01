@@ -466,7 +466,7 @@ impl TranslationAutoService {
                     );
                 }
                 let operation = if chapter.action == "plan" {
-                    match self.plan_chapter(request, chapter, connection)? {
+                    match self.plan_chapter(request, chapter, connection, !policy.reuse_attempts)? {
                         PlanDecision::Operation(operation) => operation,
                         PlanDecision::Skipped(message) => {
                             return Ok(ChapterStep::Skipped(chapter_result(
@@ -590,15 +590,20 @@ impl TranslationAutoService {
         request: &AutoTranslationRequest,
         chapter: &AutoTranslationChapterView,
         connection: &str,
+        fresh: bool,
     ) -> Result<PlanDecision> {
-        let preview = self.generation.preview(
-            &request.book_path,
-            GenerationStartRequest {
-                chapter: chapter.id.clone(),
-                connection: Some(connection.to_owned()),
-                library_path: request.library_path.clone(),
-            },
-        )?;
+        let start = GenerationStartRequest {
+            chapter: chapter.id.clone(),
+            connection: Some(connection.to_owned()),
+            library_path: request.library_path.clone(),
+        };
+        let preview = match (fresh, chapter.operation.as_deref()) {
+            (true, Some(superseded)) => {
+                self.generation
+                    .regenerate(&request.book_path, superseded, start)?
+            }
+            _ => self.generation.preview(&request.book_path, start)?,
+        };
         if let Some(refusal) = preview.refusal {
             if matches!(
                 refusal.reason.as_str(),

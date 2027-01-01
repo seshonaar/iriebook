@@ -461,6 +461,22 @@ describe("mounted bilingual chapter presentation", () => {
     }));
   });
 
+  it("reloads auto translation previews when the connection settings revision changes", async () => {
+    const { rerender } = render(
+      <EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active settingsRevision={0} />,
+    );
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalled());
+    const before = vi.mocked(commands.translationAutoPreview).mock.calls.length;
+    rerender(
+      <EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active settingsRevision={1} />,
+    );
+    await waitFor(
+      () => expect(vi.mocked(commands.translationAutoPreview).mock.calls.length).toBeGreaterThan(before),
+      { timeout: 1500 },
+    );
+  });
+
   it("offers the book-wide auto run and reloads after it settles", async () => {
     const finished: Array<(event: { payload: AutoTranslationOutcomeView }) => void> = [];
     (events.translationAutoFinishedEvent.listen as unknown as Mock).mockImplementation(

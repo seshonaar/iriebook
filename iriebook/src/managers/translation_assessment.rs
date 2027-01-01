@@ -428,7 +428,7 @@ impl TranslationAssessmentManager {
                 .map(|passage| passage.text)
                 .collect();
             let make_request = |range: Range<usize>| TranslationRequest {
-                model: operation.model.model.clone(),
+                model: provider.model().to_owned(),
                 messages: assessment_prompt::messages(&AssessmentPrompt {
                     source_language: &work.inputs.source_language,
                     target_language: &work.inputs.target_language,

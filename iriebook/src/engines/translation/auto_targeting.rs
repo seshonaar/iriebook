@@ -80,11 +80,14 @@ impl AutoChapterAction {
 /// `include_existing` is the operator's explicit opt-in to replace saved chapter text that is
 /// not just a completed, matching generation result. `redo_current` is the narrower, explicit
 /// request to draft one named chapter again even though it is already accepted: a replacement
-/// still has to be reviewed, so acceptance is not carried over.
+/// still has to be reviewed, so acceptance is not carried over. `reuse_attempts` controls
+/// whether a cached completed or resumable attempt may satisfy the request; a fresh single-
+/// chapter draft refuses that reuse and plans against the current connection instead.
 pub fn chapter_action(
     fact: &AutoChapterFact,
     include_existing: bool,
     redo_current: bool,
+    reuse_attempts: bool,
 ) -> AutoChapterAction {
     if fact.retired {
         return AutoChapterAction::SkipRetired;
@@ -111,30 +114,34 @@ pub fn chapter_action(
         return AutoChapterAction::Blocked;
     }
 
-    // A completed attempt is evidence, not a suggestion to overwrite something newer. When
-    // its assembled text is already the saved chapter, acceptance is the only remaining step.
-    if fact.operation == AutoOperationState::Completed {
-        if fact.completed_matches_text {
-            return AutoChapterAction::AcceptCompleted;
+    if reuse_attempts {
+        // A completed attempt is evidence, not a suggestion to overwrite something newer. When
+        // its assembled text is already the saved chapter, acceptance is the only remaining step.
+        if fact.operation == AutoOperationState::Completed {
+            if fact.completed_matches_text {
+                return AutoChapterAction::AcceptCompleted;
+            }
+            if !fact.has_text || include_existing {
+                return AutoChapterAction::ApplyCompleted;
+            }
+            return AutoChapterAction::SkipExisting;
         }
-        if !fact.has_text || include_existing {
-            return AutoChapterAction::ApplyCompleted;
-        }
-        return AutoChapterAction::SkipExisting;
-    }
 
-    // An empty source can never produce a new translation. A completed attempt may still be
-    // the only usable text for a chapter whose source was later emptied, so that case is
-    // handled above.
-    if fact.source_empty {
+        // An empty source can never produce a new translation. A completed attempt may still be
+        // the only usable text for a chapter whose source was later emptied, so that case is
+        // handled above.
+        if fact.source_empty {
+            return AutoChapterAction::SkipEmpty;
+        }
+
+        if fact.operation == AutoOperationState::Resumable {
+            if !fact.has_text || include_existing {
+                return AutoChapterAction::Resume;
+            }
+            return AutoChapterAction::SkipExisting;
+        }
+    } else if fact.source_empty {
         return AutoChapterAction::SkipEmpty;
-    }
-
-    if fact.operation == AutoOperationState::Resumable {
-        if !fact.has_text || include_existing {
-            return AutoChapterAction::Resume;
-        }
-        return AutoChapterAction::SkipExisting;
     }
 
     if fact.has_text && !include_existing {

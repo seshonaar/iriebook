@@ -404,6 +404,10 @@ impl TranslationProvider for HttpProvider {
         }
     }
 
+    fn model(&self) -> &str {
+        &self.config.model
+    }
+
     fn capabilities(&self) -> ProviderCapabilities {
         self.config.capabilities
     }
@@ -466,6 +470,7 @@ impl TranslationProvider for HttpProvider {
 /// Offline provider: deterministic echo, no network, no cost. It exists so the whole pipeline
 /// can be exercised without credentials, and it is clearly not a translator.
 pub struct DeterministicProvider {
+    model: String,
     capabilities: ProviderCapabilities,
     #[cfg(feature = "e2e-mocks")]
     behaviour: DeterministicBehaviour,
@@ -520,6 +525,7 @@ impl DeterministicProvider {
     pub fn new(capabilities: ProviderCapabilities) -> Self {
         let _ = capabilities;
         Self {
+            model: "deterministic/echo".into(),
             capabilities,
             #[cfg(feature = "e2e-mocks")]
             behaviour: DeterministicBehaviour::Echo,
@@ -529,8 +535,8 @@ impl DeterministicProvider {
     }
 
     pub fn for_model(model: &str, capabilities: ProviderCapabilities) -> Self {
-        let _ = model;
         Self {
+            model: model.into(),
             capabilities,
             #[cfg(feature = "e2e-mocks")]
             behaviour: DeterministicBehaviour::for_model(model),
@@ -544,6 +550,10 @@ impl DeterministicProvider {
 impl TranslationProvider for DeterministicProvider {
     fn provider_name(&self) -> &'static str {
         "deterministic"
+    }
+
+    fn model(&self) -> &str {
+        &self.model
     }
 
     fn capabilities(&self) -> ProviderCapabilities {

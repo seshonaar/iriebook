@@ -64,6 +64,8 @@ pub struct Message {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TranslationRequest {
+    /// The model configured on the active connection. Plan-time provenance names what
+    /// produced a past output and never selects the model for a new provider call.
     pub model: String,
     pub messages: Vec<Message>,
     pub reserved_output_tokens: u32,
@@ -146,6 +148,10 @@ impl std::error::Error for ProviderError {}
 pub trait TranslationProvider: Send + Sync {
     /// Stable, safe label recorded as provenance. Never an endpoint URL.
     fn provider_name(&self) -> &'static str;
+
+    /// The model this adapter was configured to call. Dispatch uses this active
+    /// connection setting rather than a plan's recorded provenance.
+    fn model(&self) -> &str;
 
     fn capabilities(&self) -> ProviderCapabilities;
 

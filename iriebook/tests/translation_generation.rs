@@ -526,6 +526,10 @@ impl TranslationProvider for HoldingProvider {
         "holding"
     }
 
+    fn model(&self) -> &str {
+        "deterministic/echo"
+    }
+
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
             model_discovery: false,
@@ -1065,6 +1069,26 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
         })
         .collect();
     assert_eq!(live.len(), 1, "exactly one attempt may remain in play");
+}
+
+#[tokio::test]
+async fn dispatch_uses_the_active_provider_model_not_stored_plan_provenance() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    assert_eq!(operation.model.model, "deterministic/echo");
+    let provider = ScriptedProvider::new().with_model("served/model");
+    let _ = f.manager().run(&f.edition, operation.id, &provider).await;
+    let calls = provider.calls();
+    assert!(!calls.is_empty());
+    assert!(
+        calls.iter().all(|call| call.model == "served/model"),
+        "the provider's configured model is what the request sends: {calls:?}"
+    );
+    let stored = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(
+        stored.model.model, "deterministic/echo",
+        "the plan's stored model remains provenance only"
+    );
 }
 
 #[tokio::test]

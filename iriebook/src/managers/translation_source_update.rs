@@ -422,7 +422,7 @@ impl TranslationSourceUpdateManager {
                 changes: batch_changes,
             });
             let request = TranslationRequest {
-                model: operation.model.model.clone(),
+                model: provider.model().to_owned(),
                 messages,
                 reserved_output_tokens: batch.reserved_output_tokens,
                 reasoning_effort: Some(operation.budget.reasoning_effort),

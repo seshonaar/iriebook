@@ -49,6 +49,7 @@ struct Fixture {
     library: std::path::PathBuf,
     manuscript: std::path::PathBuf,
     edition: std::path::PathBuf,
+    connections: Arc<TranslationConnections>,
     sessions: Arc<EditorialSessions>,
     generation: Arc<TranslationGenerationService>,
     auto: Arc<TranslationAutoService>,
@@ -107,7 +108,7 @@ impl Fixture {
 
         let generation = Arc::new(TranslationGenerationService::new(
             production_manager(editorial, locks),
-            connections,
+            connections.clone(),
         ));
         let auto = Arc::new(TranslationAutoService::new(
             generation.clone(),
@@ -119,10 +120,31 @@ impl Fixture {
             library: source.parent().unwrap().parent().unwrap().to_path_buf(),
             manuscript: edition.join("manuscript.md"),
             edition,
+            connections,
             sessions,
             generation,
             auto,
         }
+    }
+
+    fn set_translator_model(&self, model: &str) {
+        let settings = self.connections.load().unwrap();
+        let id = settings.roles.translator.unwrap();
+        let mut updated = settings.clone();
+        updated
+            .connections
+            .iter_mut()
+            .find(|connection| connection.id == id)
+            .unwrap()
+            .model = model.into();
+        self.connections.save(&settings, &updated).unwrap();
+    }
+
+    fn clear_translator_role(&self) {
+        let settings = self.connections.load().unwrap();
+        let mut updated = settings.clone();
+        updated.roles.translator = None;
+        self.connections.save(&settings, &updated).unwrap();
     }
 
     fn book(&self) -> String {
@@ -388,6 +410,156 @@ async fn a_scoped_draft_replaces_an_accepted_chapter_without_carrying_acceptance
         record.acceptance_state(),
         iriebook::utilities::editorial::AcceptanceState::Current,
         "a redrafted chapter must be reviewed again"
+    );
+}
+
+#[tokio::test]
+async fn a_chapter_draft_ignores_a_completed_attempt_and_uses_the_current_translator() {
+    let fixture = Fixture::new();
+    let chapter = fixture.chapter(0).to_string();
+    let planned = fixture
+        .generation
+        .preview(
+            &fixture.book(),
+            GenerationStartRequest {
+                chapter: chapter.clone(),
+                connection: None,
+                library_path: fixture.library(),
+            },
+        )
+        .unwrap();
+    let old_id = planned.operation.unwrap().id;
+    let first = fixture
+        .generation
+        .run(&fixture.book(), &old_id, None, None)
+        .await
+        .unwrap();
+    assert_eq!(first.state, "completed", "{first:?}");
+
+    fixture.set_translator_model("deterministic/second");
+    let request = fixture.draft_request(chapter);
+    let preview = fixture.auto.preview(&request).unwrap();
+    assert_eq!(preview.chapters[0].action, "plan", "{preview:?}");
+    assert_eq!(preview.needs_plan, 1);
+    assert_eq!(preview.reusable_completed, 0);
+    assert_eq!(preview.model.as_deref(), Some("deterministic/second"));
+
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    fixture
+        .auto
+        .start(
+            request,
+            Arc::new(|_| {}),
+            Box::new(move |result| {
+                let _ = sender.send(result);
+            }),
+        )
+        .unwrap();
+    let outcome = receiver.await.unwrap().unwrap();
+    assert_eq!(outcome.state, "completed", "{outcome:?}");
+    assert_eq!(outcome.applied_count, 1, "{outcome:?}");
+
+    let operations = fixture.generation.operations(&fixture.book()).unwrap();
+    assert_eq!(operations.len(), 2);
+    let live: Vec<_> = operations
+        .iter()
+        .filter(|operation| operation.status != "superseded")
+        .collect();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].model, "deterministic/second");
+    assert_eq!(live[0].attempt, 2);
+    assert_eq!(live[0].supersedes.as_deref(), Some(old_id.as_str()));
+    let old = operations
+        .iter()
+        .find(|operation| operation.id == old_id)
+        .unwrap();
+    assert_eq!(old.status, "superseded");
+}
+
+#[tokio::test]
+async fn a_chapter_draft_does_not_resume_a_cached_resumable_attempt() {
+    let fixture = Fixture::new();
+    let chapter = fixture.chapter(0).to_string();
+    let planned = fixture
+        .generation
+        .preview(
+            &fixture.book(),
+            GenerationStartRequest {
+                chapter: chapter.clone(),
+                connection: None,
+                library_path: fixture.library(),
+            },
+        )
+        .unwrap();
+    let old_id = planned.operation.unwrap().id;
+
+    fixture.set_translator_model("deterministic/second");
+    let request = fixture.draft_request(chapter);
+    let preview = fixture.auto.preview(&request).unwrap();
+    assert_eq!(preview.chapters[0].action, "plan", "{preview:?}");
+    assert_eq!(preview.needs_plan, 1);
+    assert_eq!(preview.resumable, 0);
+
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    fixture
+        .auto
+        .start(
+            request,
+            Arc::new(|_| {}),
+            Box::new(move |result| {
+                let _ = sender.send(result);
+            }),
+        )
+        .unwrap();
+    let outcome = receiver.await.unwrap().unwrap();
+    assert_eq!(outcome.state, "completed", "{outcome:?}");
+    assert_eq!(outcome.applied_count, 1, "{outcome:?}");
+
+    let operations = fixture.generation.operations(&fixture.book()).unwrap();
+    assert_eq!(operations.len(), 2);
+    let live: Vec<_> = operations
+        .iter()
+        .filter(|operation| operation.status != "superseded")
+        .collect();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].model, "deterministic/second");
+    assert_eq!(live[0].attempt, 2);
+    assert_eq!(live[0].supersedes.as_deref(), Some(old_id.as_str()));
+}
+
+#[tokio::test]
+async fn a_chapter_draft_without_a_translator_role_refuses_instead_of_reusing_cached_text() {
+    let fixture = Fixture::new();
+    let chapter = fixture.chapter(0).to_string();
+    let planned = fixture
+        .generation
+        .preview(
+            &fixture.book(),
+            GenerationStartRequest {
+                chapter: chapter.clone(),
+                connection: None,
+                library_path: fixture.library(),
+            },
+        )
+        .unwrap();
+    let operation = planned.operation.unwrap().id;
+    fixture
+        .generation
+        .run(&fixture.book(), &operation, None, None)
+        .await
+        .unwrap();
+
+    fixture.clear_translator_role();
+    let request = fixture.draft_request(chapter);
+    let preview = fixture.auto.preview(&request).unwrap();
+    assert_eq!(preview.block_code.as_deref(), Some("connection"));
+    assert!(!preview.can_start);
+    assert_eq!(preview.chapters[0].action, "plan");
+    assert!(
+        fixture
+            .auto
+            .start(request, Arc::new(|_| {}), Box::new(|_| {}),)
+            .is_err()
     );
 }
 

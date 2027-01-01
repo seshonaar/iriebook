@@ -414,7 +414,7 @@ impl TranslationGenerationManager {
                 passages: &slice,
             });
             let request = TranslationRequest {
-                model: operation.model.model.clone(),
+                model: provider.model().to_owned(),
                 messages,
                 reserved_output_tokens: batch.reserved_output_tokens,
                 // The plan's fact, not the connection's current setting.

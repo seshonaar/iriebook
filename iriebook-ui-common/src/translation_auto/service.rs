@@ -44,6 +44,9 @@ pub(super) struct AutoTranslationPolicy {
     pub(super) chapter: Option<String>,
     pub(super) include_existing: bool,
     pub(super) accept: bool,
+    /// A book-wide run reuses completed/resumable attempts for crash-safe progress. A
+    /// single-chapter draft is a fresh request against the current translator role.
+    pub(super) reuse_attempts: bool,
 }
 
 pub(super) fn resolve_intent(intent: &AutoTranslationIntent) -> AutoTranslationPolicy {
@@ -52,11 +55,13 @@ pub(super) fn resolve_intent(intent: &AutoTranslationIntent) -> AutoTranslationP
             chapter: None,
             include_existing: *include_existing,
             accept: true,
+            reuse_attempts: true,
         },
         AutoTranslationIntent::DraftChapter { chapter } => AutoTranslationPolicy {
             chapter: Some(chapter.clone()),
             include_existing: true,
             accept: false,
+            reuse_attempts: false,
         },
     }
 }
@@ -215,19 +220,42 @@ impl TranslationAutoService {
                     operation.map(|operation| operation.status.as_str()),
                     Some("superseded")
                 );
-            let (operation_state, completed_matches_text, detail) = if current
-                && self
-                    .sessions
-                    .generation_locks()
-                    .is_generating(edition_id, target.id)
-            {
+            let lock_active = self
+                .sessions
+                .generation_locks()
+                .is_generating(edition_id, target.id);
+            let (operation_state, completed_matches_text, detail) = if policy.reuse_attempts {
+                if current && lock_active {
+                    (
+                        AutoOperationState::Blocked,
+                        false,
+                        Some("A generation run is already active for this chapter.".to_owned()),
+                    )
+                } else if current {
+                    self.classify_operation(book_path, operation, target.working)?
+                } else {
+                    (AutoOperationState::None, false, None)
+                }
+            } else if lock_active {
                 (
                     AutoOperationState::Blocked,
                     false,
                     Some("A generation run is already active for this chapter.".to_owned()),
                 )
-            } else if current {
-                self.classify_operation(book_path, operation, target.working)?
+            } else if operation.is_some_and(|operation| !operation.unknown_batches.is_empty()) {
+                // A fresh draft ignores cached completed/resumable state, but an unknown
+                // provider outcome still needs acknowledgement before anything may supersede it.
+                let unknown = operation
+                    .map(|operation| operation.unknown_batches.as_slice())
+                    .unwrap_or_default();
+                (
+                    AutoOperationState::Blocked,
+                    false,
+                    Some(format!(
+                        "Batches {} have an unknown provider outcome and need acknowledgement.",
+                        join_indices(unknown)
+                    )),
+                )
             } else {
                 (AutoOperationState::None, false, None)
             };
@@ -243,6 +271,7 @@ impl TranslationAutoService {
                 &fact,
                 policy.include_existing,
                 policy.chapter.as_deref() == Some(id.as_str()),
+                policy.reuse_attempts,
             );
             let action_label = action.label();
             match action {

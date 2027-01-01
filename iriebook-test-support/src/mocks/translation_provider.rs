@@ -14,6 +14,7 @@ use std::{collections::VecDeque, sync::Mutex};
 #[derive(Debug)]
 pub struct ScriptedProvider {
     name: &'static str,
+    model: String,
     capabilities: ProviderCapabilities,
     models: Vec<ModelDescriptor>,
     script: Mutex<VecDeque<Result<TranslationResponse, ProviderError>>>,
@@ -24,6 +25,7 @@ impl Default for ScriptedProvider {
     fn default() -> Self {
         Self {
             name: "fake",
+            model: "deterministic/echo".into(),
             capabilities: ProviderCapabilities {
                 model_discovery: true,
                 structured_output: true,
@@ -48,6 +50,11 @@ impl ScriptedProvider {
 
     pub fn with_name(mut self, name: &'static str) -> Self {
         self.name = name;
+        self
+    }
+
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = model.into();
         self
     }
 
@@ -84,6 +91,10 @@ impl ScriptedProvider {
 impl TranslationProvider for ScriptedProvider {
     fn provider_name(&self) -> &'static str {
         self.name
+    }
+
+    fn model(&self) -> &str {
+        &self.model
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
