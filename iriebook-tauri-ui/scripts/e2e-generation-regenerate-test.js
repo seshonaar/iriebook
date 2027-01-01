@@ -10,7 +10,7 @@
 //    status, its durability revision and its updated_at - and every output snapshot it
 //    produced is byte-identical on disk.
 // 4. Attempt 2 is a separate record with its own identity, names attempt 1 in
-//    `supersedes`, carries the same provenance, and can be run to completion.
+//    `supersedes`, records the active connection's provenance, and can be run to completion.
 // 5. A fresh process shows attempt 2 as the live attempt and attempt 1 still retained as
 //    superseded, byte-identically.
 
@@ -370,7 +370,9 @@ try {
     assert.equal(second.record.attempt, 2, "the new record must be attempt 2");
     assert.equal(second.record.supersedes, first[0].id, "the new attempt must name the attempt it supersedes");
     assert.equal(second.record.status, "planned", "the new attempt must not start by itself");
-    assert.deepEqual(second.record.model, first[0].record.model, "provenance must be carried, not invented");
+    assert.equal(second.record.model.provider, "deterministic", "the new attempt records the deterministic provider provenance");
+    assert.equal(second.record.model.model, "deterministic/echo", "the new attempt records the active connection's configured model");
+    assert.deepEqual(second.record.model, first[0].record.model, "the unchanged connection keeps the same provenance");
     assert.equal(second.record.batches.length, first[0].record.batches.length,
       "regenerating the same chapter must plan the same batches");
 
