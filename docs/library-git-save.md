@@ -31,6 +31,10 @@ action is disabled and the backend refuses it rather than attempting a network
 fetch. GitHub is one remote credential adapter; remote support is selected by
 the configured remote and provider credentials, not by repository or UI policy.
 
+Get latest requires a clean working tree and refuses to pull over unsaved work.
+It fetches the remote branch and, when the remote has commits not already in the
+local branch, rebases local commits onto it before retrying any pending push.
+
 ## Save safety
 
 - Save refuses to run while a Git lock or in-progress operation is present
@@ -43,8 +47,24 @@ the configured remote and provider credentials, not by repository or UI policy.
   configured Git identity (or the repository-local fallback above). If nothing
   is staged, Save does not create an empty commit and reports "Nothing to
   commit".
-- In remote mode, after committing, Save pushes to the configured remote. If the
-  push fails, the local commit remains pending and is retried by a later save or
-  sync.
-- Sync requires a clean working tree and refuses to pull over unsaved work.
-  Conflicts during rebase are left in place for external resolution.
+- In remote mode, after committing, Save fetches the remote branch and rebases
+  the local commits onto it when the remote has new commits, then pushes to the
+  configured remote. If the push fails, the local commit remains pending and is
+  retried by a later save or sync.
+- Rebasing only runs when the remote branch has commits not already in the
+  local branch; an already up-to-date branch or local-ahead branch is not
+  rewritten.
+
+## Rebase conflicts
+
+When an automatic rebase stops on conflicts, IrieBook cancels it
+(`git rebase --abort`) so the repository returns to its previous local state
+without conflict markers or an in-progress rebase. A local commit created by
+Save before the rebase remains in place as a pending push. No push is attempted.
+
+The conflict result includes the repository path, branch, remote branch,
+conflicted files, and a ready-to-paste recovery prompt. The desktop UI opens a
+dialog with that prompt in selectable text and a copy button so it can be handed
+to opencode or another assistant. Recovery instructions contain the repository
+path and the rebase operation; after resolving the conflict externally, retry
+Save to GitHub or Get latest.
