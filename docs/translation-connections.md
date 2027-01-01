@@ -13,6 +13,12 @@ presentation layer.
 Identity is stable. Renaming, repointing or re-tuning a connection never moves its identity, so
 roles and stored credentials keep referring to the same thing.
 
+Connections are resolved for each call from the machine-local settings. Provider and model names
+stored on historical operations are informational provenance only — they describe which AI
+produced an output, not a per-chapter connection setting. A provider call uses the model
+configured on the active connection, and Draft with AI always takes the translator role's
+current connection.
+
 ## Secrets
 
 A secret lives in the operating system's credential store, keyed by connection identity. The

@@ -87,7 +87,13 @@ whichever step is still unfinished.
   chapter in publication order, accepts manuscript chapters, drafts metadata without
   accepting it, and carries the explicit overwrite checkbox as `include_existing`.
 - **DraftChapter** is the single-chapter Draft with AI intent: the manager targets only
-  that chapter, allows replacing its text for review, and never accepts it.
+  that chapter, allows replacing its text for review, and never accepts it. It always
+  resolves the translator role as it is at start and plans a fresh attempt with that
+  connection; it does not reuse a cached completed or resumable attempt from the chapter.
+  An existing live attempt is superseded (or an unresolved unknown outcome blocks with its
+  acknowledgement rule), and the provider/model stored on historical records is
+  informational provenance only, never the model a new provider call sends. A missing
+  translator role refuses instead of falling back to cached text or another connection.
 - The manager resolves scope, acceptance and overwrite; Tauri commands and React/TS hooks
   only choose the intent and expose explicit user choices. Both
   surfaces observe the same live run events; progress and stop remain available wherever
