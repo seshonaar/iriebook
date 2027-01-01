@@ -476,3 +476,91 @@ fn starting_outside_a_runtime_is_an_error_rather_than_an_abort() {
         .unwrap_err();
     assert!(error.to_string().contains("async host context"), "{error}");
 }
+
+#[test]
+fn medium_reasoning_with_a_large_window_surfaces_the_allowance_and_plans_the_large_paragraph() {
+    let paragraph = "x".repeat(42_822);
+    let fixture = Fixture::with_source(&format!("## One\n{paragraph}\n"));
+    let service = fixture.service();
+    fixture.add_connection("deterministic/echo");
+    let settings = fixture.connections.load().unwrap();
+    let mut updated = settings.clone();
+    updated.connections[0].context_window = Some(1_000_000);
+    updated.connections[0].reasoning_effort =
+        Some(iriebook::utilities::chapter_operations::ReasoningEffort::Medium);
+    fixture.connections.save(&settings, &updated).unwrap();
+
+    let preview = service
+        .preview(&fixture.book(), fixture.request(None))
+        .unwrap();
+    assert!(
+        preview.refusal.is_none(),
+        "the large paragraph must plan: {:?}",
+        preview.refusal
+    );
+    let summary = preview.summary.expect("a plan must carry its summary");
+    assert_eq!(summary.context_window, 1_000_000);
+    assert_eq!(summary.reserved_output_per_batch, 54_067);
+    assert_eq!(summary.reserved_reasoning_per_batch, 21_299);
+    assert_eq!(summary.available_input, 1_000_000 - 54_067 - 8_192 - 512);
+    assert_eq!(summary.passage_count, 1);
+    assert_eq!(summary.batch_count, 1);
+    let operation = preview.operation.expect("a plan must be persisted");
+
+    let stored = OperationStore::new(&fixture.edition)
+        .lease()
+        .unwrap()
+        .list()
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].id.to_string(), operation.id);
+    assert_eq!(stored[0].budget.reserved_output, 54_067);
+    assert_eq!(stored[0].budget.reserved_reasoning, 21_299);
+    assert_eq!(
+        stored[0].budget.reasoning_effort,
+        iriebook::utilities::chapter_operations::ReasoningEffort::Medium
+    );
+    assert_eq!(stored[0].batches[0].reserved_output_tokens, 54_067);
+}
+
+#[test]
+fn oversized_paragraph_refusal_surfaces_the_new_source_limit_message() {
+    let paragraph = "y".repeat(61_441);
+    let fixture = Fixture::with_source(&format!("## One\n{paragraph}\n"));
+    let service = fixture.service();
+    fixture.add_connection("deterministic/echo");
+    let settings = fixture.connections.load().unwrap();
+    let mut updated = settings.clone();
+    updated.connections[0].context_window = Some(1_000_000);
+    updated.connections[0].reasoning_effort =
+        Some(iriebook::utilities::chapter_operations::ReasoningEffort::Medium);
+    fixture.connections.save(&settings, &updated).unwrap();
+
+    let preview = service
+        .preview(&fixture.book(), fixture.request(None))
+        .unwrap();
+    assert!(preview.operation.is_none());
+    assert!(preview.summary.is_none());
+    let refusal = preview
+        .refusal
+        .expect("the oversized paragraph must be refused");
+    assert_eq!(refusal.reason, "passage_exceeds_budget");
+    assert!(
+        refusal.message.contains("available for source text")
+            && refusal
+                .message
+                .contains("a larger model window does not raise it")
+            && refusal
+                .message
+                .contains("split the paragraph in the source"),
+        "refusal must explain the source limit: {}",
+        refusal.message
+    );
+    assert!(
+        OperationStore::new(&fixture.edition)
+            .list()
+            .unwrap()
+            .is_empty(),
+        "a refused plan must persist nothing"
+    );
+}
