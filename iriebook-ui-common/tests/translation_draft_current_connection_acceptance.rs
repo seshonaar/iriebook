@@ -10,7 +10,10 @@
 
 use chrono::Utc;
 use iriebook::{
-    engines::translation::contracts::SourceStructures,
+    engines::{
+        traits::TranslationContextEngine,
+        translation::{context_budget::ContextBudgetEngine, contracts::SourceStructures},
+    },
     managers::{
         editorial_drafts::EditorialDraftManager,
         editorial_manager::EditorialManager,
@@ -20,12 +23,14 @@ use iriebook::{
     },
     resource_access::{
         chapter_operations::OperationStore,
+        editorial_store::EditorialStore,
         translation_connections::{ConnectionRecord, CredentialVault, TranslationConnections},
+        translation_provider::{ProviderError, ProviderErrorKind},
         translation_providers::ProviderKind,
         translation_store::TranslationStore,
     },
     utilities::{
-        chapter_operations::{BatchOutcome, OperationId},
+        chapter_operations::{BatchOutcome, OperationId, OperationStatus},
         editorial::AcceptanceState,
         editorial_drafts::ChapterEdit,
         translation::EditionManifest,
@@ -82,14 +87,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_source("## One\nFirst chapter source.\n\n## Two\nSecond chapter source.\n")
+    }
+
+    fn with_source(source_text: &str) -> Self {
         let root = TempDir::new().unwrap();
         let source = root.path().join("book/source.md");
         std::fs::create_dir(source.parent().unwrap()).unwrap();
-        std::fs::write(
-            &source,
-            "## One\nFirst chapter source.\n\n## Two\nSecond chapter source.\n",
-        )
-        .unwrap();
+        std::fs::write(&source, source_text).unwrap();
         let project = TranslationStore::initialize_source(&source).unwrap();
         let edition = root.path().join("english");
         std::fs::create_dir(&edition).unwrap();
@@ -210,7 +215,8 @@ impl Fixture {
     }
 
     fn plan_chapter(&self, chapter: &str) -> String {
-        self.generation
+        let preview = self
+            .generation
             .preview(
                 &self.book(),
                 GenerationStartRequest {
@@ -219,10 +225,11 @@ impl Fixture {
                     library_path: self.library(),
                 },
             )
-            .unwrap()
-            .operation
-            .expect("the fixture chapter must plan")
-            .id
+            .unwrap();
+        match preview.operation {
+            Some(operation) => operation.id,
+            None => panic!("the fixture chapter must plan: {preview:?}"),
+        }
     }
 
     async fn run_chapter(&self, operation: &str) {
@@ -612,6 +619,125 @@ async fn book_wide_run_resumes_planned_attempt_without_superseding_it() {
         .unwrap();
     assert_eq!(second.model, NEW_MODEL);
     assert_eq!(second.attempt, 1);
+}
+
+#[tokio::test]
+async fn book_wide_run_resumes_partial_attempt_after_model_change_without_redoing_finished_batch() {
+    let paragraph = "A source paragraph with enough words to consume budget. ".repeat(100);
+    let body = (0..8)
+        .map(|index| format!("{paragraph} marker-{index}."))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let source = format!("## One\n{body}\n\n## Two\nSecond chapter source.\n");
+    let fixture = Fixture::with_source(&source);
+    let settings = fixture.connections.load().unwrap();
+    let translator = settings.roles.translator.unwrap();
+    let mut updated = settings.clone();
+    updated
+        .connections
+        .iter_mut()
+        .find(|connection| connection.id == translator)
+        .unwrap()
+        .context_window = Some(16_384);
+    fixture.connections.save(&settings, &updated).unwrap();
+    let first_chapter = fixture.chapter(0);
+    let old_id = fixture.plan_chapter(&first_chapter);
+    let operation_id = OperationId::try_from(old_id.as_str()).unwrap();
+    let store = OperationStore::new(&fixture.edition);
+    let planned = store.lease().unwrap().load(operation_id).unwrap();
+    assert!(
+        planned.batches.len() >= 2,
+        "the fixture must plan at least two batches to leave a partial attempt"
+    );
+    let chapter_source = fixture
+        .sessions
+        .open(&fixture.edition)
+        .unwrap()
+        .saved
+        .chapters[0]
+        .source
+        .clone();
+    let segmented = ContextBudgetEngine.segment(&chapter_source);
+    let (start, end) = planned.batches[0].scope.as_source_passages().unwrap();
+    let first_batch = (start..end)
+        .enumerate()
+        .map(|(offset, position)| {
+            let index = offset as u32 + 1;
+            let body = segmented[position as usize]
+                .text
+                .trim_end_matches(['\r', '\n']);
+            format!("<<<PASSAGE {index}>>>\n{body} old-batch\n<<<END PASSAGE {index}>>>\n")
+        })
+        .collect::<String>();
+    let interrupting = ScriptedProvider::new()
+        .with_model(OLD_MODEL)
+        .succeed(first_batch)
+        .then(Err(ProviderError::new(
+            ProviderErrorKind::Transport,
+            "simulated interruption after the first batch",
+        )));
+    let partial = fixture
+        .manager
+        .run(&fixture.edition, operation_id, &interrupting)
+        .await
+        .unwrap();
+    let GenerationOutcome::Incomplete(partial) = partial else {
+        panic!("simulated failure must leave an incomplete attempt: {partial:?}");
+    };
+    assert_eq!(partial.status, OperationStatus::Incomplete);
+    let first_snapshot = partial
+        .completed_outputs()
+        .into_iter()
+        .find(|(index, _)| *index == 0)
+        .expect("batch 0 must be completed before the interruption")
+        .1;
+    let first_text = EditorialStore::read_snapshot(&fixture.edition, &first_snapshot).unwrap();
+
+    fixture.set_translator_model(NEW_MODEL);
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
+    let row = preview
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == first_chapter)
+        .unwrap();
+    assert_eq!(row.action, "resume", "{preview:?}");
+    assert!(preview.resumable >= 1, "{preview:?}");
+    assert_eq!(preview.blocked, 0, "{preview:?}");
+
+    let outcome = fixture.run_auto(fixture.book_request(false)).await;
+    assert_eq!(outcome.state, "completed", "{outcome:?}");
+    assert_eq!(outcome.accepted_count, 2, "{outcome:?}");
+
+    let resumed = store.lease().unwrap().load(operation_id).unwrap();
+    assert_eq!(resumed.status, OperationStatus::Completed);
+    assert_eq!(resumed.attempt, 1, "the resumed attempt is not superseded");
+    assert_eq!(
+        resumed.model.model, OLD_MODEL,
+        "the plan-time model stays historical provenance"
+    );
+    assert_eq!(
+        resumed
+            .completed_outputs()
+            .into_iter()
+            .find(|(index, _)| *index == 0)
+            .unwrap()
+            .1,
+        first_snapshot,
+        "the already completed batch keeps its original output snapshot"
+    );
+    assert_eq!(
+        EditorialStore::read_snapshot(&fixture.edition, &first_snapshot).unwrap(),
+        first_text,
+        "the already completed batch output is byte-identical after model change and resume"
+    );
+    let operations = fixture.generation.operations(&fixture.book()).unwrap();
+    let first_operations: Vec<_> = operations
+        .iter()
+        .filter(|operation| operation.chapter == first_chapter)
+        .collect();
+    assert_eq!(first_operations.len(), 1);
+    assert_eq!(first_operations[0].id, old_id);
+    assert_eq!(fixture.chapter_acceptance(0), AcceptanceState::Current);
 }
 
 #[tokio::test]
