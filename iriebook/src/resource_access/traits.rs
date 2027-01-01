@@ -8,6 +8,26 @@ use crate::utilities::error::IrieBookError;
 use crate::utilities::types::{GitCommit, GitStatus};
 use std::path::Path;
 
+/// Facts returned when an automatic rebase was canceled after conflicts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRebaseConflict {
+    pub repository_path: String,
+    pub branch: String,
+    pub remote_ref: String,
+    pub files: Vec<String>,
+}
+
+/// Outcome of fetching and integrating the remote branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PullRebaseOutcome {
+    /// The local branch already contains the remote branch.
+    UpToDate,
+    /// Local commits were replayed on top of the remote branch.
+    Rebased,
+    /// The rebase stopped on conflicts and was canceled.
+    Conflict(PullRebaseConflict),
+}
+
 /// Information about a Google Doc
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct GoogleDocInfo {
@@ -239,16 +259,22 @@ pub trait GitAccess: Send + Sync {
 
     /// Pull with rebase without auto-resolving conflicts.
     /// The legacy method name is retained for adapter compatibility; neither side wins silently.
-    /// Local changes block the operation. Conflicts/recovery state are preserved for external resolution.
+    /// Local changes block the operation. Local commits are rebased only when the remote
+    /// branch has changes not already in `HEAD`. Conflicts cancel the rebase back to the
+    /// previous local state and return the facts needed for recovery instructions.
     ///
     /// # Arguments
     /// * `repo_path` - Path to the git repository
     /// * `token` - GitHub OAuth token, used for this fetch only and never persisted
     ///
     /// # Returns
-    /// * `Ok(())` if pull succeeds
-    /// * `Err(IrieBookError)` if pull fails
-    fn pull_rebase_ours(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError>;
+    /// * `Ok(PullRebaseOutcome)` describing whether a rebase ran or conflicts were canceled
+    /// * `Err(IrieBookError)` if the fetch or rebase fails for another reason
+    fn pull_rebase_ours(
+        &self,
+        repo_path: &Path,
+        token: &str,
+    ) -> Result<PullRebaseOutcome, IrieBookError>;
 
     /// Push to remote
     ///

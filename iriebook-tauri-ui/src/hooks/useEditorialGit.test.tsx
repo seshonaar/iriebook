@@ -9,7 +9,7 @@ function acknowledged(text: string, error: string | null = null): EditorGitResul
   const workspace = sourceWorkspace(); workspace.revision = "acknowledged"; workspace.review = null;
   workspace.chapters[0].text = text; workspace.chapters[0].saved_text = error ? "Old saved" : text;
   return { settlements: [{ edition_id: "edition", settlement: { workspace, operation_error: error }, error: null }],
-    message: error ? null : "Published", error: error ? "Editor settlement failed; Git was not started" : null };
+    message: error ? null : "Published", error: error ? "Editor settlement failed; Git was not started" : null, conflict: null };
 }
 
 describe("workspace-wide input capture and Git acknowledgments", () => {
@@ -39,7 +39,7 @@ describe("workspace-wide input capture and Git acknowledgments", () => {
     await waitFor(() => expect(result.current.view).not.toBeNull());
     act(() => { void result.current.write({ type: "save" }); });
     await waitFor(() => expect(commands.editorialSettle).toHaveBeenCalledTimes(1));
-    let saving!: Promise<string>;
+    let saving!: ReturnType<typeof saveEditorialGit>;
     act(() => { saving = saveEditorialGit("/library", "Publish"); });
     expect(commands.editorialGitSave).not.toHaveBeenCalled();
     const workspace = sourceWorkspace(); workspace.revision = "after-ipc";
@@ -53,7 +53,7 @@ describe("workspace-wide input capture and Git acknowledgments", () => {
     const { result } = renderHook(() => useEditorialWorkspace("/library/book.md", true, "/library"));
     await waitFor(() => expect(result.current.view).not.toBeNull());
     act(() => result.current.change("old-one", "Captured"));
-    let saving!: Promise<string>;
+    let saving!: ReturnType<typeof saveEditorialGit>;
     act(() => { saving = saveEditorialGit("/library", "Publish"); });
     await waitFor(() => expect(commands.editorialGitSave).toHaveBeenCalledTimes(1));
     act(() => result.current.change("old-one", "Captured plus newer"));
@@ -75,7 +75,7 @@ describe("workspace-wide input capture and Git acknowledgments", () => {
   });
 
   it("never sends another library's mounted buffers", async () => {
-    vi.mocked(commands.editorialGitSave).mockResolvedValue({ status: "ok", data: { settlements: [], message: "Published", error: null } });
+    vi.mocked(commands.editorialGitSave).mockResolvedValue({ status: "ok", data: { settlements: [], message: "Published", error: null, conflict: null } });
     const { result } = renderHook(() => useEditorialWorkspace("/old/book.md", true, "/old"));
     await waitFor(() => expect(result.current.view).not.toBeNull());
     act(() => result.current.change("old-one", "Old library buffer"));

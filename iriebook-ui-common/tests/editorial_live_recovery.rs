@@ -343,12 +343,13 @@ fn idle_inspection_is_read_only_and_does_not_observe_new_source() {
 
 #[tokio::test]
 async fn live_recovery_cannot_cross_an_in_flight_settlement_reservation() {
-    use iriebook_ui_common::editorial_git::{
-        self, EditorGitInput, EditorGitRequest, EditorialRepositorySave,
+    use iriebook_ui_common::{
+        editorial_git::{self, EditorGitInput, EditorGitRequest, EditorialRepositorySave},
+        git_operations::GitOperationOutcome,
     };
     struct Pending;
     impl EditorialRepositorySave for Pending {
-        async fn save(&self, _: &std::path::Path, _: &str) -> Result<String, String> {
+        async fn save(&self, _: &std::path::Path, _: &str) -> Result<GitOperationOutcome, String> {
             std::future::pending().await
         }
     }

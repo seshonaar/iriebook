@@ -1,4 +1,4 @@
-import { commands, type EditorGitInput, type EditorGitOutcome } from "./bindings";
+import { commands, type EditorGitInput, type EditorGitOutcome, type GitRebaseConflict } from "./bindings";
 import i18n from "i18next";
 
 export interface EditorialInputCapture {
@@ -59,9 +59,14 @@ async function withEditorialInputs<T extends { settlements: EditorGitOutcome[]; 
   }
 }
 
-export async function saveEditorialGit(library: string, message: string): Promise<string> {
+export interface EditorialGitCompletion {
+  message: string;
+  conflict: GitRebaseConflict | null;
+}
+
+export async function saveEditorialGit(library: string, message: string): Promise<EditorialGitCompletion> {
   const result = await withEditorialInputs(library, editors => commands.editorialGitSave({ workspace_path: library, message, editors }));
-  return result.message ?? "";
+  return { message: result.message ?? "", conflict: result.conflict };
 }
 
 export async function switchEditorialLibrary(library: string, destination: string) {
@@ -69,7 +74,7 @@ export async function switchEditorialLibrary(library: string, destination: strin
   return result.books;
 }
 
-export async function getLatestEditorial(library: string): Promise<string> {
+export async function getLatestEditorial(library: string): Promise<EditorialGitCompletion> {
   const result = await withEditorialInputs(library, editors => commands.editorialGetLatest({ workspace_path: library, editors }));
-  return result.message ?? "";
+  return { message: result.message ?? "", conflict: result.conflict };
 }

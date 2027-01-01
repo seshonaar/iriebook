@@ -161,10 +161,13 @@ fn partial_settlement_returns_both_outcomes_and_never_changes_active_library() {
 
 #[tokio::test]
 async fn in_flight_git_ownership_refuses_switch_without_detaching_or_editing() {
-    use iriebook_ui_common::editorial_git::{self, EditorGitRequest, EditorialRepositorySave};
+    use iriebook_ui_common::{
+        editorial_git::{self, EditorGitRequest, EditorialRepositorySave},
+        git_operations::GitOperationOutcome,
+    };
     struct PendingPublisher;
     impl EditorialRepositorySave for PendingPublisher {
-        async fn save(&self, _: &Path, _: &str) -> Result<String, String> {
+        async fn save(&self, _: &Path, _: &str) -> Result<GitOperationOutcome, String> {
             std::future::pending().await
         }
     }

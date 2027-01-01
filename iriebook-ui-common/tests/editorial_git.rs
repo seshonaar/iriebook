@@ -1,4 +1,5 @@
 use iriebook::managers::generation_locks::ChapterGenerationLocks;
+use iriebook::utilities::types::GitRebaseConflict;
 use iriebook::{
     resource_access::translation_store::TranslationStore, utilities::translation::EditionManifest,
 };
@@ -6,6 +7,7 @@ use iriebook_ui_common::{
     editorial_commands as api,
     editorial_git::{self, EditorGitInput, EditorGitRequest, EditorialRepositorySave},
     editorial_sessions::EditorialSessions,
+    git_operations::GitOperationOutcome,
 };
 use std::sync::Arc;
 use std::{
@@ -60,7 +62,7 @@ struct Publisher<'a> {
     fail: bool,
 }
 impl EditorialRepositorySave for Publisher<'_> {
-    async fn save(&self, _path: &Path, _message: &str) -> Result<String, String> {
+    async fn save(&self, _path: &Path, _message: &str) -> Result<GitOperationOutcome, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         assert_eq!(
             fs::read_to_string(self.book).unwrap(),
@@ -74,8 +76,32 @@ impl EditorialRepositorySave for Publisher<'_> {
         if self.fail {
             Err("Git failed after settlement".into())
         } else {
-            Ok("Published".into())
+            Ok(GitOperationOutcome::Completed("Published".into()))
         }
+    }
+}
+
+struct ConflictPublisher<'a> {
+    calls: AtomicUsize,
+    sessions: &'a EditorialSessions,
+    book: &'a Path,
+}
+
+impl EditorialRepositorySave for ConflictPublisher<'_> {
+    async fn save(&self, path: &Path, _message: &str) -> Result<GitOperationOutcome, String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(
+            fs::read_to_string(self.book).unwrap(),
+            "Typed before Git 🦇\r\n"
+        );
+        assert!(self.sessions.open(self.book.parent().unwrap()).is_err());
+        Ok(GitOperationOutcome::RebaseConflict(GitRebaseConflict {
+            repository_path: path.display().to_string(),
+            branch: "master".into(),
+            remote_ref: "origin/master".into(),
+            files: vec!["novel/translations/en/manuscript.md".into()],
+            instructions: "Resolve the conflict".into(),
+        }))
     }
 }
 
@@ -137,6 +163,35 @@ async fn failed_canonical_publication_returns_advanced_checkpoint_and_never_star
         fs::read_to_string(&f.book).unwrap(),
         "External competing wording"
     );
+    assert!(api::open(&sessions, f.path()).is_ok());
+}
+
+#[tokio::test]
+async fn rebase_conflict_returns_copyable_recovery_without_error_and_releases_the_fence() {
+    let f = Fixture::new();
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
+    let opened = api::open(&sessions, f.path()).unwrap();
+    let publisher = ConflictPublisher {
+        calls: AtomicUsize::new(0),
+        sessions: &sessions,
+        book: &f.book,
+    };
+    let result = editorial_git::save(&sessions, f.request(&opened), &publisher)
+        .await
+        .unwrap();
+    assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+    assert!(result.error.is_none());
+    assert!(result.message.is_none());
+    let conflict = result.conflict.unwrap();
+    assert_eq!(
+        conflict.repository_path,
+        f.root.path().display().to_string()
+    );
+    assert_eq!(conflict.branch, "master");
+    assert_eq!(conflict.instructions, "Resolve the conflict");
     assert!(api::open(&sessions, f.path()).is_ok());
 }
 
@@ -252,7 +307,7 @@ async fn missing_owned_editor_is_refused_for_clean_or_dirty_checkpoints() {
 async fn cancelling_git_releases_the_session_fence_without_undoing_settled_work() {
     struct PendingPublisher;
     impl EditorialRepositorySave for PendingPublisher {
-        async fn save(&self, _: &Path, _: &str) -> Result<String, String> {
+        async fn save(&self, _: &Path, _: &str) -> Result<GitOperationOutcome, String> {
             std::future::pending().await
         }
     }

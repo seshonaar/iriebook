@@ -2,6 +2,7 @@
 //!
 //! Non-destructive: never guess that locks or recovery state are stale.
 
+use crate::resource_access::traits::{PullRebaseConflict, PullRebaseOutcome};
 use crate::utilities::error::IrieBookError;
 use base64::Engine;
 use std::path::Path;
@@ -177,12 +178,44 @@ fn authorization_header(token: &str) -> String {
     format!("Authorization: Basic {encoded}")
 }
 
-pub(super) fn pull_rebase(repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
+fn git_state_exists(repo_path: &Path, state: &str) -> Result<bool, IrieBookError> {
+    let output = checked(repo_path, &["rev-parse", "--git-path", state])?;
+    let path = String::from_utf8(output.stdout)
+        .map_err(|_| IrieBookError::Git("Git state path is not UTF-8".into()))?;
+    repo_path
+        .join(path.trim_end_matches(['\r', '\n']))
+        .try_exists()
+        .map_err(|e| IrieBookError::Git(format!("Cannot inspect Git operation state: {e}")))
+}
+
+fn conflicted_files(repo_path: &Path) -> Result<Vec<String>, IrieBookError> {
+    let output = checked(repo_path, &["ls-files", "--unmerged", "-z"])?;
+    let mut files = Vec::new();
+    for entry in output.stdout.split(|byte| *byte == 0) {
+        let Some(tab) = entry.iter().position(|byte| *byte == b'\t') else {
+            continue;
+        };
+        files.push(
+            String::from_utf8_lossy(&entry[tab + 1..])
+                .trim_end_matches(['\r', '\n'])
+                .to_string(),
+        );
+    }
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+pub(super) fn pull_rebase(
+    repo_path: &Path,
+    token: &str,
+) -> Result<PullRebaseOutcome, IrieBookError> {
     // Guard direct callers as well as RepositoryManager's sync path.
     prepare(repo_path)?;
     let branch = checked(repo_path, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     let branch = String::from_utf8(branch.stdout)
         .map_err(|_| IrieBookError::Git("Branch name is not UTF-8".into()))?;
+    let branch = branch.trim().to_string();
     if token.is_empty() {
         checked(repo_path, &["fetch", "origin"])?;
     } else {
@@ -191,18 +224,34 @@ pub(super) fn pull_rebase(repo_path: &Path, token: &str) -> Result<(), IrieBookE
         let header = format!("http.extraheader={}", authorization_header(token));
         checked(repo_path, &["-c", &header, "fetch", "origin"])?;
     }
-    let remote_branch = format!("refs/remotes/origin/{}", branch.trim());
+    let remote_branch = format!("refs/remotes/origin/{branch}");
     let exists = run(
         repo_path,
         &["show-ref", "--verify", "--quiet", &remote_branch],
     )?;
     if exists.status.code() == Some(1) {
-        return Ok(()); // Empty remote or a new local branch awaiting its first push.
+        return Ok(PullRebaseOutcome::UpToDate); // Empty remote or a new local branch awaiting its first push.
     }
     if !exists.status.success() {
         return Err(IrieBookError::Git(
             "Failed to inspect the remote branch".into(),
         ));
+    }
+
+    // A fast-forward or already-contained local branch needs no history rewrite.
+    let ancestor = run(
+        repo_path,
+        &["merge-base", "--is-ancestor", &remote_branch, "HEAD"],
+    )?;
+    match ancestor.status.code() {
+        Some(0) => return Ok(PullRebaseOutcome::UpToDate),
+        Some(1) => {}
+        _ => {
+            return Err(IrieBookError::Git(format!(
+                "Failed to compare local and remote branches: {}",
+                String::from_utf8_lossy(&ancestor.stderr).trim()
+            )));
+        }
     }
 
     // Never auto-resolve conflicts or use configured autostash/rerere to hide them.
@@ -217,12 +266,36 @@ pub(super) fn pull_rebase(repo_path: &Path, token: &str) -> Result<(), IrieBookE
             &remote_branch,
         ],
     )?;
-    if !output.status.success() {
-        return Err(IrieBookError::Git(format!(
-            "Rebase stopped. Resolve conflicts and continue or abort externally, then Refresh and sync again. Recovery state was preserved.\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout).trim(),
-            String::from_utf8_lossy(&output.stderr).trim(),
-        )));
+    if output.status.success() {
+        return Ok(PullRebaseOutcome::Rebased);
     }
-    Ok(())
+
+    let files = conflicted_files(repo_path)?;
+    let in_progress = git_state_exists(repo_path, "rebase-merge")?
+        || git_state_exists(repo_path, "rebase-apply")?;
+    if in_progress {
+        let abort = run(repo_path, &["rebase", "--abort"])?;
+        if !abort.status.success() {
+            return Err(IrieBookError::Git(format!(
+                "Rebase stopped and could not be aborted. Resolve or abort it externally. Recovery state was preserved.\n{}\n{}\nAbort error: {}",
+                String::from_utf8_lossy(&output.stdout).trim(),
+                String::from_utf8_lossy(&output.stderr).trim(),
+                String::from_utf8_lossy(&abort.stderr).trim(),
+            )));
+        }
+    }
+    if !files.is_empty() {
+        let remote_ref = format!("origin/{branch}");
+        return Ok(PullRebaseOutcome::Conflict(PullRebaseConflict {
+            repository_path: repo_path.display().to_string(),
+            branch,
+            remote_ref,
+            files,
+        }));
+    }
+    Err(IrieBookError::Git(format!(
+        "Rebase stopped and was canceled. Recovery state was restored.\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout).trim(),
+        String::from_utf8_lossy(&output.stderr).trim(),
+    )))
 }

@@ -45,6 +45,14 @@
       "resetSuccess": "Local changes discarded"
     }
   },
+  "conflict": {
+    "title": "Git rebase conflict",
+    "description": "IrieBook canceled the automatic rebase and restored your local state. Copy these instructions and paste them into opencode or another assistant to resolve the conflict, then try again.",
+    "copy": "Copy instructions",
+    "copied": "Recovery instructions copied",
+    "copyFailed": "Could not copy recovery instructions",
+    "instructionsLabel": "Rebase recovery instructions"
+  },
   "history": {
     "title": "Recent Commits",
     "refresh": "Refresh History",

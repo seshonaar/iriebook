@@ -9,6 +9,7 @@ import {
   deviceFlowCompleted,
 } from "../contexts/actions";
 import { useGitOperations } from "../hooks/useGitOperations";
+import { GitRebaseConflictDialog } from "./GitRebaseConflictDialog";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import {
@@ -37,12 +38,14 @@ export function GitSyncPanel() {
     setCommitMessage,
     showCommitDialog,
     syncStatusMessage,
+    conflict,
     isOperationInProgress,
     isLocalRevision,
     canSave,
     handleSave,
     handleSyncOrClone,
     handleResetLocalChanges,
+    dismissConflict,
     openCommitDialog,
     closeCommitDialog,
     refreshStatus,
@@ -388,6 +391,7 @@ export function GitSyncPanel() {
           )}
         </div>
       )}
+      <GitRebaseConflictDialog conflict={conflict} onClose={dismissConflict} />
     </div>
   );
 }

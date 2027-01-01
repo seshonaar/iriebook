@@ -10,10 +10,11 @@
 //! 3. Save workspace (commit and push changes)
 //! 4. Query status and history
 
+use crate::engines::rebase_conflict_instructions;
 use crate::resource_access::file::OUTPUT_DIR_NAME;
-use crate::resource_access::traits::GitAccess;
+use crate::resource_access::traits::{GitAccess, PullRebaseConflict, PullRebaseOutcome};
 use crate::utilities::error::IrieBookError;
-use crate::utilities::types::GitCommit;
+use crate::utilities::types::{GitCommit, GitRebaseConflict};
 use std::path::Path;
 use std::sync::Arc;
 use tracing::{debug, info, instrument, warn};
@@ -27,6 +28,8 @@ pub enum SyncResult {
     SyncedAndPushed,
     /// Synced successfully but push failed (will retry later)
     SyncedPushFailed(String),
+    /// Rebase stopped on conflicts and was canceled back to the previous local state
+    RebaseConflict(GitRebaseConflict),
 }
 
 /// Result of save operation
@@ -40,6 +43,8 @@ pub enum SaveResult {
     SavedPushPending(String),
     /// No changes to commit
     NothingToCommit,
+    /// Rebase stopped on conflicts and was canceled; any local commit remains pending
+    RebaseConflict(GitRebaseConflict),
 }
 
 /// Git repository status for UI display
@@ -60,6 +65,22 @@ pub enum GitSyncStatus {
 /// Repository Manager for orchestrating git workflows
 pub struct RepositoryManager {
     git_access: Arc<dyn GitAccess>,
+}
+
+fn recovery_conflict(conflict: PullRebaseConflict) -> GitRebaseConflict {
+    let instructions = rebase_conflict_instructions(
+        &conflict.repository_path,
+        &conflict.branch,
+        &conflict.remote_ref,
+        &conflict.files,
+    );
+    GitRebaseConflict {
+        repository_path: conflict.repository_path,
+        branch: conflict.branch,
+        remote_ref: conflict.remote_ref,
+        files: conflict.files,
+        instructions,
+    }
 }
 
 impl RepositoryManager {
@@ -128,7 +149,11 @@ impl RepositoryManager {
         debug!("Prepared for rebase");
 
         // Pull with rebase: keeps local commits, merges with remote
-        self.git_access.pull_rebase_ours(workspace_path, token)?;
+        let outcome = self.git_access.pull_rebase_ours(workspace_path, token)?;
+        if let PullRebaseOutcome::Conflict(conflict) = outcome {
+            debug!("Sync rebase canceled after conflicts");
+            return Ok(SyncResult::RebaseConflict(recovery_conflict(conflict)));
+        }
         debug!("Pulled with rebase");
 
         // Retry pending push if any
@@ -244,10 +269,12 @@ impl RepositoryManager {
             debug!("No changes to commit");
         }
 
-        // If we didn't create a commit, update from remote before push attempt.
-        // This avoids non-fast-forward push failures when there are no local edits.
-        if !committed {
-            self.git_access.pull_rebase_ours(workspace_path, token)?;
+        // Integrate remote changes before pushing, whether local work was just
+        // committed or only pending. This avoids non-fast-forward push failures.
+        let outcome = self.git_access.pull_rebase_ours(workspace_path, token)?;
+        if let PullRebaseOutcome::Conflict(conflict) = outcome {
+            debug!("Save rebase canceled after conflicts");
+            return Ok(SaveResult::RebaseConflict(recovery_conflict(conflict)));
         }
 
         // Try to push (whether new commit or pending)
@@ -441,8 +468,12 @@ mod tests {
             Ok("abc123".to_string())
         }
 
-        fn pull_rebase_ours(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
-            Ok(())
+        fn pull_rebase_ours(
+            &self,
+            _repo_path: &Path,
+            _token: &str,
+        ) -> Result<PullRebaseOutcome, IrieBookError> {
+            Ok(PullRebaseOutcome::UpToDate)
         }
 
         fn push(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
@@ -580,6 +611,7 @@ mod tests {
     struct SaveTestMockGitAccess {
         has_uncommitted_sequence: Mutex<Vec<bool>>,
         commit_returns_nothing: bool,
+        pull_outcome: PullRebaseOutcome,
         add_all_calls: AtomicUsize,
         commit_calls: AtomicUsize,
         pull_rebase_calls: AtomicUsize,
@@ -591,11 +623,17 @@ mod tests {
             Self {
                 has_uncommitted_sequence: Mutex::new(has_uncommitted_sequence),
                 commit_returns_nothing,
+                pull_outcome: PullRebaseOutcome::Rebased,
                 add_all_calls: AtomicUsize::new(0),
                 commit_calls: AtomicUsize::new(0),
                 pull_rebase_calls: AtomicUsize::new(0),
                 push_calls: AtomicUsize::new(0),
             }
+        }
+
+        fn with_pull_outcome(mut self, outcome: PullRebaseOutcome) -> Self {
+            self.pull_outcome = outcome;
+            self
         }
     }
 
@@ -638,9 +676,13 @@ mod tests {
             Ok("abc123".to_string())
         }
 
-        fn pull_rebase_ours(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
+        fn pull_rebase_ours(
+            &self,
+            _repo_path: &Path,
+            _token: &str,
+        ) -> Result<PullRebaseOutcome, IrieBookError> {
             self.pull_rebase_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(())
+            Ok(self.pull_outcome.clone())
         }
 
         fn push(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
@@ -741,7 +783,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn save_workspace_with_changes_commits_without_rebase() {
+    async fn save_workspace_with_changes_commits_rebases_and_pushes() {
         let mock_git = Arc::new(SaveTestMockGitAccess::new(vec![true], false));
         let manager = RepositoryManager::new(mock_git.clone());
 
@@ -753,8 +795,70 @@ mod tests {
         assert_eq!(result, SaveResult::SavedAndPushed);
         assert_eq!(mock_git.add_all_calls.load(Ordering::SeqCst), 1);
         assert_eq!(mock_git.commit_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(mock_git.pull_rebase_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(mock_git.pull_rebase_calls.load(Ordering::SeqCst), 1);
         assert_eq!(mock_git.push_calls.load(Ordering::SeqCst), 1);
+    }
+
+    fn conflict_outcome() -> PullRebaseOutcome {
+        PullRebaseOutcome::Conflict(PullRebaseConflict {
+            repository_path: "/tmp/test".to_string(),
+            branch: "master".to_string(),
+            remote_ref: "origin/master".to_string(),
+            files: vec!["manuscript.md".to_string()],
+        })
+    }
+
+    #[tokio::test]
+    async fn save_workspace_conflict_keeps_local_commit_and_returns_recovery_prompt() {
+        let mock_git = Arc::new(
+            SaveTestMockGitAccess::new(vec![true], false).with_pull_outcome(conflict_outcome()),
+        );
+        let manager = RepositoryManager::new(mock_git.clone());
+
+        let result = manager
+            .save_workspace(Path::new("/tmp/test"), "msg", "token")
+            .await
+            .unwrap();
+
+        let SaveResult::RebaseConflict(conflict) = result else {
+            panic!("expected rebase conflict, got {result:?}");
+        };
+        assert_eq!(conflict.repository_path, "/tmp/test");
+        assert_eq!(conflict.branch, "master");
+        assert_eq!(conflict.remote_ref, "origin/master");
+        assert_eq!(conflict.files, vec!["manuscript.md"]);
+        assert!(conflict.instructions.contains("Repository: /tmp/test"));
+        assert!(
+            conflict
+                .instructions
+                .contains("git -C '/tmp/test' rebase 'origin/master'")
+        );
+        assert!(conflict.instructions.contains("- manuscript.md"));
+        assert_eq!(mock_git.add_all_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(mock_git.commit_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(mock_git.pull_rebase_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(mock_git.push_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn sync_workspace_conflict_returns_recovery_prompt_without_push() {
+        let mock_git = Arc::new(
+            SaveTestMockGitAccess::new(vec![], false).with_pull_outcome(conflict_outcome()),
+        );
+        let manager = RepositoryManager::new(mock_git.clone());
+
+        let result = manager
+            .sync_workspace(Path::new("/tmp/test"), "token")
+            .await
+            .unwrap();
+
+        let SyncResult::RebaseConflict(conflict) = result else {
+            panic!("expected rebase conflict, got {result:?}");
+        };
+        assert!(conflict.instructions.contains("Repository: /tmp/test"));
+        assert!(conflict.instructions.contains("origin/master"));
+        assert_eq!(mock_git.pull_rebase_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(mock_git.push_calls.load(Ordering::SeqCst), 0);
     }
 
     struct ResetTestMockGitAccess {
@@ -803,8 +907,12 @@ mod tests {
             Ok("abc123".to_string())
         }
 
-        fn pull_rebase_ours(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
-            Ok(())
+        fn pull_rebase_ours(
+            &self,
+            _repo_path: &Path,
+            _token: &str,
+        ) -> Result<PullRebaseOutcome, IrieBookError> {
+            Ok(PullRebaseOutcome::UpToDate)
         }
 
         fn push(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {

@@ -20,6 +20,9 @@ pub use content_image_optimization::{
     CONTENT_IMAGE_JPEG_QUALITY, ContentImageFormat, OptimizedContentImage, optimize_content_image,
 };
 
+mod git_recovery;
+pub use git_recovery::rebase_conflict_instructions;
+
 pub mod help;
 
 use crate::utilities::content_image_layout::ContentImageLayoutSettings;

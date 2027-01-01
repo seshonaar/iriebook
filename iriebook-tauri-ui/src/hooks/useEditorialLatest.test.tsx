@@ -8,7 +8,7 @@ import { useEditorialWorkspace } from "./useEditorialWorkspace";
 function acknowledged(text: string): EditorGitResult {
   const workspace = sourceWorkspace(); workspace.revision = "pull-acknowledged"; workspace.review = null;
   workspace.chapters[0].text = text; workspace.chapters[0].saved_text = text;
-  return { settlements: [{ edition_id: "edition", settlement: { workspace, operation_error: null }, error: null }], message: "Pulled", error: null };
+  return { settlements: [{ edition_id: "edition", settlement: { workspace, operation_error: null }, error: null }], message: "Pulled", error: null, conflict: null };
 }
 
 describe("settlement-gated Get Latest transport", () => {
@@ -22,7 +22,7 @@ describe("settlement-gated Get Latest transport", () => {
     const { result } = renderHook(() => useEditorialWorkspace("/library/book.md", true, "/library"));
     await waitFor(() => expect(result.current.view).not.toBeNull());
     act(() => result.current.change("old-one", "Pending before pull"));
-    await act(async () => { expect(await getLatestEditorial("/library")).toBe("Pulled"); });
+    await act(async () => { expect(await getLatestEditorial("/library")).toEqual({ message: "Pulled", conflict: null }); });
     expect(commands.editorialGetLatest).toHaveBeenCalledWith({ workspace_path: "/library",
       editors: [{ edition_id: "edition", expected_revision: "reviewed", edit: { id: "old-one", text: "Pending before pull" } }] });
     expect(commands.gitSync).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ describe("settlement-gated Get Latest transport", () => {
     const { result } = renderHook(() => useEditorialWorkspace("/library/book.md", true, "/library"));
     await waitFor(() => expect(result.current.view).not.toBeNull());
     act(() => result.current.change("old-one", "Captured"));
-    let pulling!: Promise<string>;
+    let pulling!: ReturnType<typeof getLatestEditorial>;
     act(() => { pulling = getLatestEditorial("/library"); });
     await waitFor(() => expect(commands.editorialGetLatest).toHaveBeenCalledTimes(1));
     act(() => result.current.change("old-one", "Captured plus newer"));

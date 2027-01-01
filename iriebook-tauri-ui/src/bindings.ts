@@ -2021,7 +2021,7 @@ export type EditorCheckpoint = { id: string; revision: string; edition_id: strin
 export type EditorGitInput = { edition_id: string; expected_revision: string; edit: EditorChapterInput | null }
 export type EditorGitOutcome = { edition_id: string; settlement: EditorWriteResult | null; error: string | null }
 export type EditorGitRequest = { workspace_path: string; message: string; editors: EditorGitInput[] }
-export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null }
+export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null; conflict: GitRebaseConflict | null }
 /**
  * A pull has no commit message; editor buffers and library scope are identical
  * to the Save batch, so both reuse the shared settlement outcome types.
@@ -2125,6 +2125,10 @@ export type GitCommit = { hash: string; message: string; author: string; timesta
  * Event wrapper for git operation progress messages (for tauri-specta type-safe events)
  */
 export type GitOperationProgressEvent = string
+/**
+ * Recovery information for an automatic rebase that was stopped and canceled.
+ */
+export type GitRebaseConflict = { repository_path: string; branch: string; remote_ref: string; files: string[]; instructions: string }
 /**
  * Git synchronization status for UI display
  */

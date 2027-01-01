@@ -3,6 +3,7 @@
 use crate::{
     editorial_git::{EditorGitInput, EditorGitResult},
     editorial_sessions::EditorialSessions,
+    git_operations::GitOperationOutcome,
 };
 use anyhow::Result;
 use iriebook::managers::repository_manager::RepositoryManager;
@@ -34,7 +35,7 @@ pub trait EditorialRepositoryLatest: Sync {
     fn latest(
         &self,
         path: &Path,
-    ) -> impl Future<Output = std::result::Result<String, String>> + Send;
+    ) -> impl Future<Output = std::result::Result<GitOperationOutcome, String>> + Send;
 }
 
 impl EditorialRepositoryLatest for RepositoryManager {
@@ -46,8 +47,8 @@ impl EditorialRepositoryLatest for RepositoryManager {
         }
     }
 
-    async fn latest(&self, path: &Path) -> std::result::Result<String, String> {
-        crate::git_operations::sync_repository(path, self).await
+    async fn latest(&self, path: &Path) -> std::result::Result<GitOperationOutcome, String> {
+        crate::git_operations::sync_repository_outcome(path, self).await
     }
 }
 
@@ -59,21 +60,32 @@ pub async fn latest<P: EditorialRepositoryLatest>(
     let path = Path::new(&request.workspace_path);
     let lease = sessions.reserve_settlement(path, &request.editors)?;
     let (settlements, failed) = lease.settle_all(request.editors);
-    let (message, error) = if failed {
-        (None, Some("Editor settlement failed; Get Latest was not started. Preserved input requires explicit review or retry.".into()))
+    let (message, error, conflict) = if failed {
+        (
+            None,
+            Some(
+                "Editor settlement failed; Get Latest was not started. Preserved input requires explicit review or retry."
+                    .into(),
+            ),
+            None,
+        )
     } else {
         // Editorial files are tracked, so a settlement that wrote anything leaves the
         // tree dirty and the repository deliberately refuses to pull over it. Report
         // that two-step contract instead of surfacing an unrecoverable refusal.
         match source.has_local_changes(path).await {
-            Err(error) => (None, Some(error)),
+            Err(error) => (None, Some(error), None),
             Ok(true) => (
                 None,
                 Some("Editorial work is now saved in this library but is not committed. Use Save to GitHub first, then Get Latest; the repository refuses to pull over uncommitted work.".into()),
+                None,
             ),
             Ok(false) => match source.latest(path).await {
-                Ok(message) => (Some(message), None),
-                Err(error) => (None, Some(error)),
+                Ok(GitOperationOutcome::Completed(message)) => (Some(message), None, None),
+                Ok(GitOperationOutcome::RebaseConflict(conflict)) => {
+                    (None, None, Some(conflict))
+                }
+                Err(error) => (None, Some(error), None),
             },
         }
     };
@@ -81,5 +93,6 @@ pub async fn latest<P: EditorialRepositoryLatest>(
         settlements,
         message,
         error,
+        conflict,
     })
 }

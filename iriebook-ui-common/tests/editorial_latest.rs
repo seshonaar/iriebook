@@ -1,12 +1,14 @@
 use iriebook::managers::generation_locks::ChapterGenerationLocks;
 use iriebook::{
-    resource_access::translation_store::TranslationStore, utilities::translation::EditionManifest,
+    resource_access::translation_store::TranslationStore,
+    utilities::{translation::EditionManifest, types::GitRebaseConflict},
 };
 use iriebook_ui_common::{
     editorial_commands as api,
     editorial_git::EditorGitInput,
     editorial_sessions::EditorialSessions,
     editorial_sync::{self, EditorLatestRequest, EditorialRepositoryLatest},
+    git_operations::GitOperationOutcome,
 };
 use std::sync::Arc;
 use std::{
@@ -36,7 +38,7 @@ fn book(root: &Path) -> PathBuf {
 #[derive(Default)]
 struct RecordingLatest {
     calls: Mutex<Vec<PathBuf>>,
-    message: Mutex<Option<Result<String, String>>>,
+    message: Mutex<Option<Result<GitOperationOutcome, String>>>,
     pulled: AtomicBool,
     local_changes: Mutex<Option<Result<bool, String>>>,
 }
@@ -62,6 +64,12 @@ impl RecordingLatest {
             ..Self::default()
         }
     }
+    fn conflict(conflict: GitRebaseConflict) -> Self {
+        Self {
+            message: Mutex::new(Some(Ok(GitOperationOutcome::RebaseConflict(conflict)))),
+            ..Self::default()
+        }
+    }
     fn calls(&self) -> usize {
         self.calls.lock().unwrap().len()
     }
@@ -76,14 +84,14 @@ impl EditorialRepositoryLatest for RecordingLatest {
             .unwrap_or(Ok(false))
     }
 
-    async fn latest(&self, path: &Path) -> Result<String, String> {
+    async fn latest(&self, path: &Path) -> Result<GitOperationOutcome, String> {
         self.calls.lock().unwrap().push(path.into());
         self.pulled.store(true, Ordering::Release);
         self.message
             .lock()
             .unwrap()
             .clone()
-            .unwrap_or_else(|| Ok("Pulled".into()))
+            .unwrap_or_else(|| Ok(GitOperationOutcome::Completed("Pulled".into())))
     }
 }
 
@@ -297,6 +305,35 @@ async fn clean_tree_pulls_only_after_the_batch_settles() {
     assert_eq!(source.calls(), 1);
     assert!(result.error.is_none());
     assert_eq!(fs::read_to_string(&path).unwrap(), "Clean tree pull");
+}
+
+#[tokio::test]
+async fn rebase_conflict_returns_copyable_recovery_without_error() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::conflict(GitRebaseConflict {
+        repository_path: root.path().display().to_string(),
+        branch: "master".into(),
+        remote_ref: "origin/master".into(),
+        files: vec!["novel/translations/en/manuscript.md".into()],
+        instructions: "Resolve the conflict".into(),
+    });
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Clean tree pull"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(source.calls(), 1);
+    assert!(result.error.is_none());
+    assert!(result.message.is_none());
+    let conflict = result.conflict.unwrap();
+    assert_eq!(conflict.branch, "master");
+    assert_eq!(conflict.instructions, "Resolve the conflict");
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 //!
 //! Provides a configurable mock that records all calls for verification.
 
-use iriebook::resource_access::traits::GitAccess;
+use iriebook::resource_access::traits::{GitAccess, PullRebaseOutcome};
 use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::types::{GitCommit, GitStatus};
 use std::collections::HashMap;
@@ -244,11 +244,16 @@ impl GitAccess for MockGitAccess {
         Ok("abc123def456".to_string())
     }
 
-    fn pull_rebase_ours(&self, repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
+    fn pull_rebase_ours(
+        &self,
+        repo_path: &Path,
+        _token: &str,
+    ) -> Result<PullRebaseOutcome, IrieBookError> {
         self.record(GitCall::PullRebaseOurs {
             path: repo_path.to_path_buf(),
         });
-        self.maybe_fail()
+        self.maybe_fail()?;
+        Ok(PullRebaseOutcome::UpToDate)
     }
 
     fn push(&self, repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {

@@ -653,6 +653,16 @@ pub struct GitStatus {
     pub has_uncommitted: bool,
 }
 
+/// Recovery information for an automatic rebase that was stopped and canceled.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Type)]
+pub struct GitRebaseConflict {
+    pub repository_path: String,
+    pub branch: String,
+    pub remote_ref: String,
+    pub files: Vec<String>,
+    pub instructions: String,
+}
+
 /// Google Docs sync information (stored in google-docs-sync.yaml)
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize, Type)]
 pub struct GoogleDocsSyncInfo {

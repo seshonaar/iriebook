@@ -16,6 +16,7 @@ import { SyncSelectedButton } from "./SyncSelectedButton";
 import { PublicationSettingsDialog } from "./PublicationSettingsDialog";
 import { useActionTarget } from "../hooks/useActionTarget";
 import { useGitOperations } from "../hooks/useGitOperations";
+import { GitRebaseConflictDialog } from "./GitRebaseConflictDialog";
 
 export function ProcessingPanel() {
   const { t } = useTranslation();
@@ -29,8 +30,10 @@ export function ProcessingPanel() {
     isOperationInProgress,
     isLocalRevision,
     canSave,
+    conflict,
     handleSave,
     handleGetLatest,
+    dismissConflict,
     openCommitDialog,
     closeCommitDialog,
   } = useGitOperations();
@@ -208,6 +211,7 @@ export function ProcessingPanel() {
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
       />
+      <GitRebaseConflictDialog conflict={conflict} onClose={dismissConflict} />
     </div>
   );
 }

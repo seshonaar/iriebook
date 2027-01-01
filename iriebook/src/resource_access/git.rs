@@ -3,7 +3,7 @@
 //! Save staging/commit and synchronization use the native `git` CLI. Repository
 //! inspection and history reads use gitoxide where convenient.
 
-use crate::resource_access::traits::GitAccess;
+use crate::resource_access::traits::{GitAccess, PullRebaseOutcome};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::types::{GitCommit, GitStatus};
 use anyhow::{Context, Result};
@@ -85,7 +85,11 @@ impl GitAccess for GitClient {
         sync::commit(repo_path, message)
     }
 
-    fn pull_rebase_ours(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
+    fn pull_rebase_ours(
+        &self,
+        repo_path: &Path,
+        token: &str,
+    ) -> Result<PullRebaseOutcome, IrieBookError> {
         sync::pull_rebase(repo_path, token)
     }
 
@@ -1211,7 +1215,11 @@ mod tests {
 
         // Pull rebase should succeed (no actual conflict since different files)
         let result = git_client.pull_rebase_ours(work_dir2.path(), "");
-        assert!(result.is_ok(), "Pull rebase should succeed: {:?}", result);
+        assert!(
+            matches!(result, Ok(PullRebaseOutcome::Rebased)),
+            "Pull rebase should succeed: {:?}",
+            result
+        );
 
         // Verify we have both changes
         let file1_content = std::fs::read_to_string(work_dir2.path().join("file1.txt")).unwrap();
@@ -1220,7 +1228,7 @@ mod tests {
     }
 
     #[test]
-    fn pull_rebase_preserves_conflicts_for_external_resolution() {
+    fn pull_rebase_cancels_conflicts_and_returns_recovery_facts() {
         let bare_dir = TempDir::new().unwrap();
         let work_dir1 = TempDir::new().unwrap();
         let work_dir2 = TempDir::new().unwrap();
@@ -1271,18 +1279,25 @@ mod tests {
             .commit(work_dir2.path(), "change in repo2")
             .unwrap();
 
-        // Neither editor's wording should silently win a genuine conflict.
+        // Neither editor's wording should silently win; the automatic rebase is
+        // canceled back to the local commit and returns facts for the recovery prompt.
         let result = git_client.pull_rebase_ours(work_dir2.path(), "");
-        assert!(
-            result.is_err(),
-            "Pull rebase should report conflicts: {:?}",
-            result
+        let Ok(PullRebaseOutcome::Conflict(conflict)) = result else {
+            panic!("Pull rebase should cancel conflicts: {:?}", result);
+        };
+        assert_eq!(
+            conflict.repository_path,
+            work_dir2.path().display().to_string()
         );
+        assert_eq!(conflict.branch, "master");
+        assert_eq!(conflict.remote_ref, "origin/master");
+        assert_eq!(conflict.files, vec!["conflict.txt"]);
+        assert!(!work_dir2.path().join(".git/rebase-merge").exists());
 
         let content = std::fs::read_to_string(file2).unwrap();
-        assert!(content.contains("changed in repo1"));
-        assert!(content.contains("changed in repo2 - OURS"));
-        assert!(work_dir2.path().join(".git/rebase-merge").exists());
+        assert_eq!(content, "changed in repo2 - OURS");
+        let log = git_client.get_log(work_dir2.path(), 1, None).unwrap();
+        assert_eq!(log[0].message, "change in repo2");
     }
 
     #[test]
@@ -1303,9 +1318,12 @@ mod tests {
         git_client.commit(work_dir.path(), "initial").unwrap();
         git_client.push(work_dir.path(), "").unwrap();
 
-        // Pull rebase when already up to date should succeed
+        // Pull rebase when already up to date should succeed without rewriting.
         let result = git_client.pull_rebase_ours(work_dir.path(), "");
-        assert!(result.is_ok(), "Pull rebase when up to date should succeed");
+        assert!(
+            matches!(result, Ok(PullRebaseOutcome::UpToDate)),
+            "unexpected result: {result:?}"
+        );
     }
 
     #[test]
@@ -1328,9 +1346,8 @@ mod tests {
         // Pull rebase from empty remote should succeed (nothing to rebase)
         let result = git_client.pull_rebase_ours(work_dir.path(), "");
         assert!(
-            result.is_ok(),
-            "Pull rebase from empty remote should succeed: {:?}",
-            result
+            matches!(result, Ok(PullRebaseOutcome::UpToDate)),
+            "Pull rebase from empty remote should succeed: {result:?}"
         );
 
         // Verify our commit still exists

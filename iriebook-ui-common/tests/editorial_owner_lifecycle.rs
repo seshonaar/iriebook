@@ -83,10 +83,13 @@ fn retired_empty_owner_refuses_late_opens_without_creating_editorial_files() {
 
 #[tokio::test]
 async fn even_an_empty_owner_cannot_retire_during_an_in_flight_git_save() {
-    use iriebook_ui_common::editorial_git::{self, EditorGitRequest, EditorialRepositorySave};
+    use iriebook_ui_common::{
+        editorial_git::{self, EditorGitRequest, EditorialRepositorySave},
+        git_operations::GitOperationOutcome,
+    };
     struct PendingPublisher;
     impl EditorialRepositorySave for PendingPublisher {
-        async fn save(&self, _: &std::path::Path, _: &str) -> Result<String, String> {
+        async fn save(&self, _: &std::path::Path, _: &str) -> Result<GitOperationOutcome, String> {
             std::future::pending().await
         }
     }

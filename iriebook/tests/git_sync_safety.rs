@@ -67,6 +67,10 @@ impl Repositories {
         git(&self.other, &["commit", "-m", "Remote edit"]);
         git(&self.other, &["push", "origin", "main"]);
     }
+
+    fn remote_bare(&self) -> std::path::PathBuf {
+        self._root.path().join("remote")
+    }
 }
 
 #[tokio::test]
@@ -136,7 +140,7 @@ async fn clean_sync_pulls_without_removing_ignored_publication_outputs() {
 }
 
 #[tokio::test]
-async fn conflicting_commits_remain_unresolved_and_repeat_sync_preserves_resolution_work() {
+async fn conflicting_commits_cancel_rebase_and_return_copyable_recovery_instructions() {
     let repos = Repositories::new();
     repos.remote_change();
     fs::write(
@@ -147,44 +151,49 @@ async fn conflicting_commits_remain_unresolved_and_repeat_sync_preserves_resolut
     git(&repos.local, &["add", "."]);
     git(&repos.local, &["commit", "-m", "Local edit"]);
     let local_commit = git(&repos.local, &["rev-parse", "HEAD"]);
+    let branch = git(&repos.local, &["branch", "--show-current"]);
     // Personal Git settings must not hide conflicts or stash drafts automatically.
     git(&repos.local, &["config", "rebase.autoStash", "true"]);
     git(&repos.local, &["config", "rerere.enabled", "true"]);
     let manager = RepositoryManager::new(Arc::new(GitClient));
 
-    let error = manager
-        .sync_workspace(&repos.local, "")
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("manuscript.md"), "{error}");
-    assert!(repos.local.join(".git/rebase-merge").exists());
-    let conflict = fs::read_to_string(repos.local.join("manuscript.md")).unwrap();
-    assert!(conflict.contains("Local editorial change"));
-    assert!(conflict.contains("Remote editorial change"));
-    assert_eq!(git(&repos.local, &["rev-parse", "ORIG_HEAD"]), local_commit);
-
-    fs::write(
-        repos.local.join("manuscript.md"),
-        "Unfinished manual resolution\n",
-    )
-    .unwrap();
-    let index = fs::read(repos.local.join(".git/index")).unwrap();
-    assert!(manager.sync_workspace(&repos.local, "").await.is_err());
+    let SyncResult::RebaseConflict(conflict) =
+        manager.sync_workspace(&repos.local, "").await.unwrap()
+    else {
+        panic!("expected a canceled rebase conflict");
+    };
+    assert_eq!(conflict.repository_path, repos.local.display().to_string());
+    assert_eq!(conflict.branch, branch);
+    assert_eq!(conflict.remote_ref, format!("origin/{branch}"));
+    assert_eq!(conflict.files, vec!["manuscript.md"]);
     assert!(
-        manager
-            .save_workspace(&repos.local, "Must not save conflict", "")
-            .await
-            .is_err()
+        conflict
+            .instructions
+            .contains(&repos.local.display().to_string())
     );
+    assert!(conflict.instructions.contains(&format!("origin/{branch}")));
+    assert!(conflict.instructions.contains("manuscript.md"));
+    assert!(!repos.local.join(".git/rebase-merge").exists());
     assert_eq!(
         fs::read_to_string(repos.local.join("manuscript.md")).unwrap(),
-        "Unfinished manual resolution\n"
+        "Local editorial change\n"
     );
-    assert_eq!(fs::read(repos.local.join(".git/index")).unwrap(), index);
-    assert!(repos.local.join(".git/rebase-merge").exists());
+    assert_eq!(git(&repos.local, &["rev-parse", "HEAD"]), local_commit);
 
-    // External resolution followed by Refresh/sync remains a supported path.
+    // Resolution happens outside IrieBook using the copyable instructions, then
+    // the next sync pushes the linearly rebased local commit.
+    let status = std::process::Command::new("git")
+        .args(["rebase", &format!("origin/{branch}")])
+        .current_dir(&repos.local)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .unwrap();
+    assert!(!status.status.success());
+    fs::write(
+        repos.local.join("manuscript.md"),
+        "Resolved local and remote wording\n",
+    )
+    .unwrap();
     git(&repos.local, &["add", "manuscript.md"]);
     git(&repos.local, &["rebase", "--continue"]);
     assert_eq!(
@@ -288,6 +297,70 @@ async fn save_commits_staged_work_and_hidden_project_state_for_another_clone() {
     assert_eq!(
         fs::read_to_string(clone.join(".iriebook/translations/project.json")).unwrap(),
         "{\"format_version\":1}\n"
+    );
+}
+
+#[tokio::test]
+async fn save_rebases_committed_local_work_over_remote_changes_before_push() {
+    let repos = Repositories::new();
+    repos.remote_change();
+    let remote_tip = git(&repos.other, &["rev-parse", "HEAD"]);
+    fs::write(repos.local.join("local.md"), "Local addition\n").unwrap();
+    let manager = RepositoryManager::new(Arc::new(GitClient));
+    assert_eq!(
+        manager
+            .save_workspace(&repos.local, "Add local file", "")
+            .await
+            .unwrap(),
+        SaveResult::SavedAndPushed
+    );
+    assert_eq!(git(&repos.local, &["rev-parse", "HEAD~1"]), remote_tip);
+    assert_eq!(
+        git(&repos.local, &["show", "HEAD:local.md"]),
+        "Local addition"
+    );
+    assert_eq!(
+        git(&repos.local, &["show", "HEAD:manuscript.md"]),
+        "Remote editorial change"
+    );
+    assert_eq!(
+        git(&repos.remote_bare(), &["rev-parse", "main"]),
+        git(&repos.local, &["rev-parse", "HEAD"])
+    );
+}
+
+#[tokio::test]
+async fn save_conflict_cancels_rebase_keeps_local_commit_and_reports_recovery() {
+    let repos = Repositories::new();
+    repos.remote_change();
+    let remote_before = git(&repos.other, &["rev-parse", "HEAD"]);
+    fs::write(repos.local.join("manuscript.md"), "Local save wording\n").unwrap();
+    let manager = RepositoryManager::new(Arc::new(GitClient));
+    let SaveResult::RebaseConflict(conflict) = manager
+        .save_workspace(&repos.local, "Save local edit", "")
+        .await
+        .unwrap()
+    else {
+        panic!("expected a canceled rebase conflict");
+    };
+    assert_eq!(conflict.branch, "main");
+    assert_eq!(conflict.remote_ref, "origin/main");
+    assert_eq!(conflict.files, vec!["manuscript.md"]);
+    assert!(conflict.instructions.contains("origin/main"));
+    assert!(conflict.instructions.contains("manuscript.md"));
+    assert!(!repos.local.join(".git/rebase-merge").exists());
+    assert_eq!(
+        fs::read_to_string(repos.local.join("manuscript.md")).unwrap(),
+        "Local save wording\n"
+    );
+    assert_eq!(
+        git(&repos.local, &["log", "-1", "--format=%s"]),
+        "Save local edit"
+    );
+    assert_eq!(git(&repos.other, &["rev-parse", "HEAD"]), remote_before);
+    assert_eq!(
+        git(&repos.remote_bare(), &["rev-parse", "main"]),
+        remote_before
     );
 }
 

@@ -11,7 +11,28 @@ use iriebook::resource_access::{
     remote_credentials::{GitHubRemoteCredentials, RemoteCredentialProvider},
     traits::GitAccess,
 };
+use iriebook::utilities::types::GitRebaseConflict;
 use std::path::Path;
+
+/// Result of a remote or local Git save/sync operation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GitOperationOutcome {
+    /// Operation completed with a user-facing message.
+    Completed(String),
+    /// Automatic rebase conflicted and was canceled; local state is preserved.
+    RebaseConflict(GitRebaseConflict),
+}
+
+fn completed(message: impl Into<String>) -> Result<GitOperationOutcome, String> {
+    Ok(GitOperationOutcome::Completed(message.into()))
+}
+
+fn outcome_message(outcome: GitOperationOutcome) -> Result<String, String> {
+    match outcome {
+        GitOperationOutcome::Completed(message) => Ok(message),
+        GitOperationOutcome::RebaseConflict(conflict) => Err(conflict.instructions),
+    }
+}
 
 /// Resolve an available credential for the repository's configured remote.
 fn remote_sync_credential(
@@ -59,12 +80,12 @@ pub async fn sync_repository(
     sync_repository_with_provider(workspace_path, repo_manager, &GitHubRemoteCredentials).await
 }
 
-/// Sync with an injected remote credential provider.
-pub async fn sync_repository_with_provider(
+/// Sync with an injected remote credential provider, preserving structured conflict facts.
+pub async fn sync_repository_outcome_with_provider(
     workspace_path: &Path,
     repo_manager: &RepositoryManager,
     credentials: &dyn RemoteCredentialProvider,
-) -> Result<String, String> {
+) -> Result<GitOperationOutcome, String> {
     let token = remote_sync_credential(workspace_path, repo_manager, credentials).ok_or_else(|| {
         "Get latest is unavailable until a remote is configured and its credentials are available"
             .to_string()
@@ -76,10 +97,31 @@ pub async fn sync_repository_with_provider(
         .map_err(|e| format!("Sync failed: {}", e))?;
 
     match result {
-        SyncResult::Synced => Ok("Synced successfully".to_string()),
-        SyncResult::SyncedAndPushed => Ok("Synced and pushed pending commits".to_string()),
-        SyncResult::SyncedPushFailed(msg) => Ok(format!("Synced, but push failed: {}", msg)),
+        SyncResult::Synced => completed("Synced successfully"),
+        SyncResult::SyncedAndPushed => completed("Synced and pushed pending commits"),
+        SyncResult::SyncedPushFailed(msg) => completed(format!("Synced, but push failed: {}", msg)),
+        SyncResult::RebaseConflict(conflict) => Ok(GitOperationOutcome::RebaseConflict(conflict)),
     }
+}
+
+/// Sync with an injected remote credential provider.
+pub async fn sync_repository_with_provider(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> Result<String, String> {
+    outcome_message(
+        sync_repository_outcome_with_provider(workspace_path, repo_manager, credentials).await?,
+    )
+}
+
+/// Sync repository, preserving structured conflict facts for the UI prompt.
+pub async fn sync_repository_outcome(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+) -> Result<GitOperationOutcome, String> {
+    sync_repository_outcome_with_provider(workspace_path, repo_manager, &GitHubRemoteCredentials)
+        .await
 }
 
 /// Save repository as a revision: local commit without remote, or commit + push
@@ -98,13 +140,13 @@ pub async fn save_repository(
     .await
 }
 
-/// Save with an injected remote credential provider.
-pub async fn save_repository_with_provider(
+/// Save with an injected remote credential provider, preserving structured conflict facts.
+pub async fn save_repository_outcome_with_provider(
     workspace_path: &Path,
     message: &str,
     repo_manager: &RepositoryManager,
     credentials: &dyn RemoteCredentialProvider,
-) -> Result<String, String> {
+) -> Result<GitOperationOutcome, String> {
     let result = match remote_sync_credential(workspace_path, repo_manager, credentials) {
         Some(token) => {
             repo_manager
@@ -120,11 +162,40 @@ pub async fn save_repository_with_provider(
     .map_err(|e| format!("Save failed: {}", e))?;
 
     match result {
-        SaveResult::SavedLocally => Ok("Revision saved successfully".to_string()),
-        SaveResult::SavedAndPushed => Ok("Committed and pushed successfully".to_string()),
-        SaveResult::SavedPushPending(msg) => Ok(format!("Committed, push pending: {}", msg)),
-        SaveResult::NothingToCommit => Ok("No changes to commit".to_string()),
+        SaveResult::SavedLocally => completed("Revision saved successfully"),
+        SaveResult::SavedAndPushed => completed("Committed and pushed successfully"),
+        SaveResult::SavedPushPending(msg) => completed(format!("Committed, push pending: {}", msg)),
+        SaveResult::NothingToCommit => completed("No changes to commit"),
+        SaveResult::RebaseConflict(conflict) => Ok(GitOperationOutcome::RebaseConflict(conflict)),
     }
+}
+
+/// Save with an injected remote credential provider.
+pub async fn save_repository_with_provider(
+    workspace_path: &Path,
+    message: &str,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> Result<String, String> {
+    outcome_message(
+        save_repository_outcome_with_provider(workspace_path, message, repo_manager, credentials)
+            .await?,
+    )
+}
+
+/// Save repository, preserving structured conflict facts for the UI prompt.
+pub async fn save_repository_outcome(
+    workspace_path: &Path,
+    message: &str,
+    repo_manager: &RepositoryManager,
+) -> Result<GitOperationOutcome, String> {
+    save_repository_outcome_with_provider(
+        workspace_path,
+        message,
+        repo_manager,
+        &GitHubRemoteCredentials,
+    )
+    .await
 }
 
 /// Reset local repository changes (discard uncommitted work)
