@@ -51,6 +51,10 @@ local branch, rebases local commits onto it before retrying any pending push.
   the local commits onto it when the remote has new commits, then pushes to the
   configured remote. If the push fails, the local commit remains pending and is
   retried by a later save or sync.
+- Push goes through the configured `origin` remote, with any remote credential
+  supplied to that Git process only and never stored in the remote URL. Pushing
+  through `origin` updates the local remote-tracking branch so status becomes
+  clean immediately after a successful push.
 - Rebasing only runs when the remote branch has commits not already in the
   local branch; an already up-to-date branch or local-ahead branch is not
   rewritten.
