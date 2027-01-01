@@ -56,3 +56,8 @@ sudo dnf install webkit2gtk3-devel.x86_64 \
 ```bash
 npm run tauri build
 ```
+
+The Tauri CLI refuses to build when the npm Tauri packages and Rust crates are on
+different major/minor releases. Keep `@tauri-apps/api`, `@tauri-apps/cli` and the
+`@tauri-apps/plugin-*` packages aligned with their `tauri` and `tauri-plugin-*`
+crate versions in the workspace `Cargo.lock` whenever dependencies are refreshed.
