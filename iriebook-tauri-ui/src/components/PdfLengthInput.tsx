@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "../lib/utils";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Select } from "./ui/select";
 import { LENGTH_UNITS, joinLength, splitLength } from "../pdfProfileForm";
 
 interface PdfLengthInputProps {
@@ -81,23 +82,13 @@ function SelectUnit({
   disabled?: boolean;
 }) {
   return (
-    <div className="relative w-24 shrink-0">
-      <select
-        aria-label="unit"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-        className="flex h-9 w-full appearance-none rounded-md border border-input bg-transparent px-2 pr-7 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {units.map((unit) => (
-          <option key={unit} value={unit}>
-            {unit}
-          </option>
-        ))}
-      </select>
-      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-        ▾
-      </span>
-    </div>
+    <Select
+      aria-label="unit"
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      className="h-9 w-24 shrink-0 px-2"
+      options={units.map((unit) => ({ value: unit, label: unit }))}
+    />
   );
 }

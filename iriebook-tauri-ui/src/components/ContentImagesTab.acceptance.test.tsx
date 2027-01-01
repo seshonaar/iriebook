@@ -12,6 +12,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../test/select";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -217,17 +219,17 @@ describe("Content images tab acceptance", () => {
     const picker = screen.getByRole("combobox", {
       name: "contentImages.book.label",
     });
-    expect(picker).toHaveValue("0");
+    expect(picker).toHaveTextContent("Alpha");
+    await userEvent.click(picker);
     expect(
-      within(picker)
-        .getAllByRole("option")
-        .map((option) => option.textContent)
+      screen.getAllByRole("option").map((option) => option.textContent)
     ).toEqual([
       "contentImages.book.choose",
       "Alpha",
       "Beta — English",
       "Gamma",
     ]);
+    await userEvent.keyboard("{Escape}");
 
     const mapRow = screen.getByTestId("content-image-row-images/map.png");
     expect(mapRow).toHaveAttribute("data-used", "true");
@@ -349,9 +351,9 @@ describe("Content images tab acceptance", () => {
     const picker = screen.getByRole("combobox", {
       name: "contentImages.book.label",
     });
-    expect(picker).toHaveValue("0");
+    expect(picker).toHaveTextContent("Alpha");
 
-    fireEvent.change(picker, { target: { value: "2" } });
+    await chooseOption(picker, "Gamma");
     await waitFor(() =>
       expect(context().state.viewedBookIndex).toBe(2)
     );
@@ -385,9 +387,9 @@ describe("Content images tab acceptance", () => {
     ).not.toBeInTheDocument();
 
     const callsBeforeClear = mockedCommands.contentImagesState.mock.calls.length;
-    fireEvent.change(
+    await chooseOption(
       screen.getByRole("combobox", { name: "contentImages.book.label" }),
-      { target: { value: "" } }
+      "contentImages.book.choose"
     );
     await waitFor(() => expect(context().state.viewedBookIndex).toBeNull());
     expect(screen.getByTestId("content-images-empty")).toHaveTextContent(
@@ -398,7 +400,7 @@ describe("Content images tab acceptance", () => {
     );
     expect(
       screen.getByRole("combobox", { name: "contentImages.book.label" })
-    ).toHaveValue("");
+    ).toHaveTextContent("contentImages.book.choose");
   });
 
   it("shows loading while reading and the empty catalog state after an empty result", async () => {
@@ -434,11 +436,7 @@ describe("Content images tab acceptance", () => {
       name: "contentImages.book.label",
     });
     expect(noBooksPicker).toBeDisabled();
-    expect(
-      within(noBooksPicker)
-        .getAllByRole("option")
-        .map((option) => option.textContent)
-    ).toEqual(["contentImages.book.noBooks"]);
+    expect(noBooksPicker).toHaveTextContent("contentImages.book.noBooks");
     expect(mockedCommands.contentImagesState).not.toHaveBeenCalled();
 
     await seedLibrary(context, null);
@@ -451,17 +449,17 @@ describe("Content images tab acceptance", () => {
       name: "contentImages.book.label",
     });
     expect(choosePicker).toBeEnabled();
-    expect(choosePicker).toHaveValue("");
+    expect(choosePicker).toHaveTextContent("contentImages.book.choose");
+    await userEvent.click(choosePicker);
     expect(
-      within(choosePicker)
-        .getAllByRole("option")
-        .map((option) => option.textContent)
+      screen.getAllByRole("option").map((option) => option.textContent)
     ).toEqual([
       "contentImages.book.choose",
       "Alpha",
       "Beta — English",
       "Gamma",
     ]);
+    await userEvent.keyboard("{Escape}");
     expect(mockedCommands.contentImagesState).not.toHaveBeenCalled();
   });
 
@@ -482,9 +480,9 @@ describe("Content images tab acceptance", () => {
     expect(screen.queryByTestId("content-images-empty")).not.toBeInTheDocument();
     expect(screen.queryByTestId("content-images-list")).not.toBeInTheDocument();
 
-    fireEvent.change(
+    await chooseOption(
       screen.getByRole("combobox", { name: "contentImages.book.label" }),
-      { target: { value: "1" } }
+      "Beta — English"
     );
     await waitFor(() =>
       expect(

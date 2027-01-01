@@ -18,6 +18,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../test/select";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -212,22 +214,24 @@ describe("Content images placement acceptance", () => {
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
     const placement = within(dialog).getByTestId("content-image-placement");
-    expect(placement).toHaveValue("none");
+    expect(placement).toHaveTextContent("contentImages.attributesDialog.placementNone");
     expect(
       within(dialog).queryByTestId("content-image-placement-auto-note")
     ).not.toBeInTheDocument();
+    await userEvent.click(placement);
     expect(
-      within(placement).getAllByRole("option").map((option) => option.textContent)
+      screen.getAllByRole("option").map((option) => option.textContent)
     ).toEqual([
       "contentImages.attributesDialog.placementNone",
       "contentImages.attributesDialog.placementAfterDedication",
       "contentImages.attributesDialog.placementBeforeChapter",
     ]);
+    await userEvent.keyboard("{Escape}");
     expect(dialog).toHaveTextContent(
       "contentImages.attributesDialog.placementHint"
     );
-    fireEvent.change(placement, { target: { value: "after-dedication" } });
-    expect(placement).toHaveValue("after-dedication");
+    await chooseOption(placement, "contentImages.attributesDialog.placementAfterDedication");
+    expect(placement).toHaveTextContent("contentImages.attributesDialog.placementAfterDedication");
     expect(
       within(dialog).getByTestId("content-image-placement-auto-note")
     ).toHaveTextContent("contentImages.autoPlacedNote");
@@ -275,9 +279,7 @@ describe("Content images placement acceptance", () => {
     expect(sentinel).not.toContain("after-dedication");
 
     const reopened = await openAttributes();
-    expect(
-      within(reopened).getByTestId("content-image-placement")
-    ).toHaveValue("after-dedication");
+    expect(within(reopened).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementAfterDedication");
     expect(
       within(reopened).getByTestId("content-image-placement-auto-note")
     ).toBeInTheDocument();
@@ -316,23 +318,21 @@ describe("Content images placement acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    fireEvent.change(within(dialog).getByTestId("content-image-placement"), {
-      target: { value: "before-chapter" },
-    });
+    await chooseOption(within(dialog).getByTestId("content-image-placement"), "contentImages.attributesDialog.placementBeforeChapter");
     const chapterSelect = within(dialog).getByTestId(
       "content-image-placement-chapter"
     );
-    expect(chapterSelect).toHaveValue("1");
+    expect(chapterSelect).toHaveTextContent("1. Prologue");
+    await userEvent.click(chapterSelect);
     expect(
-      within(chapterSelect)
-        .getAllByRole("option")
-        .map((option) => option.textContent)
+      screen.getAllByRole("option").map((option) => option.textContent)
     ).toEqual(["1. Prologue", "2. Chapter 1", "3. Epilogue"]);
+    await userEvent.keyboard("{Escape}");
     expect(
       within(dialog).getByTestId("content-image-placement-auto-note")
     ).toHaveTextContent("contentImages.autoPlacedNote");
-    fireEvent.change(chapterSelect, { target: { value: "3" } });
-    expect(chapterSelect).toHaveValue("3");
+    await chooseOption(chapterSelect, "3. Epilogue");
+    expect(chapterSelect).toHaveTextContent("3. Epilogue");
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-save")
     );
@@ -379,19 +379,21 @@ describe("Content images placement acceptance", () => {
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
     const placement = within(dialog).getByTestId("content-image-placement");
-    const after = within(placement).getByRole("option", {
+    await userEvent.click(placement);
+    const after = screen.getByRole("option", {
       name: "contentImages.attributesDialog.placementAfterDedication",
     });
-    const before = within(placement).getByRole("option", {
+    const before = screen.getByRole("option", {
       name: "contentImages.attributesDialog.placementBeforeChapter",
     });
-    expect(after).toBeDisabled();
-    expect(before).not.toBeDisabled();
-    fireEvent.change(placement, { target: { value: "before-chapter" } });
-    expect(placement).toHaveValue("before-chapter");
+    expect(after).toHaveAttribute("aria-disabled", "true");
+    expect(before).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    await chooseOption(placement, "contentImages.attributesDialog.placementBeforeChapter");
+    expect(placement).toHaveTextContent("contentImages.attributesDialog.placementBeforeChapter");
     expect(
       within(dialog).getByTestId("content-image-placement-chapter")
-    ).toHaveValue("1");
+    ).toHaveTextContent("1. Prologue");
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
@@ -401,9 +403,7 @@ describe("Content images placement acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    expect(
-      within(dialog).getByTestId("content-image-placement")
-    ).toHaveValue("none");
+    expect(within(dialog).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementNone");
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
@@ -439,16 +439,18 @@ describe("Content images placement acceptance", () => {
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
     const placement = within(dialog).getByTestId("content-image-placement");
+    await userEvent.click(placement);
     expect(
-      within(placement).getByRole("option", {
+      screen.getByRole("option", {
         name: "contentImages.attributesDialog.placementAfterDedication",
       })
-    ).not.toBeDisabled();
+    ).not.toHaveAttribute("aria-disabled", "true");
     expect(
-      within(placement).getByRole("option", {
+      screen.getByRole("option", {
         name: "contentImages.attributesDialog.placementBeforeChapter",
       })
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
   });
 
   it("preserves a missing stored chapter target for core rejection and resets on cancel", async () => {
@@ -475,16 +477,11 @@ describe("Content images placement acceptance", () => {
     const { context } = renderTab();
     await seedLibrary(context);
     const dialog = await openAttributes();
-    expect(
-      within(dialog).getByTestId("content-image-placement")
-    ).toHaveValue("before-chapter");
+    expect(within(dialog).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementBeforeChapter");
     const chapterSelect = within(dialog).getByTestId(
       "content-image-placement-chapter"
     );
-    expect(chapterSelect).toHaveValue("9");
-    expect(
-      within(chapterSelect).getByRole("option", { selected: true })
-    ).toHaveTextContent(
+    expect(chapterSelect).toHaveTextContent(
       "contentImages.attributesDialog.placementChapterUnavailable"
     );
     fireEvent.change(
@@ -526,9 +523,7 @@ describe("Content images placement acceptance", () => {
     expect(
       within(dialog).getByTestId("content-image-attributes-description")
     ).toHaveValue("Changed");
-    expect(
-      within(dialog).getByTestId("content-image-placement")
-    ).toHaveValue("before-chapter");
+    expect(within(dialog).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementBeforeChapter");
     expect(
       within(dialog).getByTestId("content-image-placement-auto-note")
     ).toBeInTheDocument();
@@ -548,12 +543,10 @@ describe("Content images placement acceptance", () => {
     expect(
       within(reopened).getByTestId("content-image-attributes-description")
     ).toHaveValue("Stale");
-    expect(
-      within(reopened).getByTestId("content-image-placement")
-    ).toHaveValue("before-chapter");
+    expect(within(reopened).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementBeforeChapter");
     expect(
       within(reopened).getByTestId("content-image-placement-chapter")
-    ).toHaveValue("9");
+    ).toHaveTextContent("contentImages.attributesDialog.placementChapterUnavailable");
   });
 
   it("retains placement/note on core conflict error and clears dialog state on cancel", async () => {
@@ -575,18 +568,14 @@ describe("Content images placement acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    fireEvent.change(within(dialog).getByTestId("content-image-placement"), {
-      target: { value: "after-dedication" },
-    });
+    await chooseOption(within(dialog).getByTestId("content-image-placement"), "contentImages.attributesDialog.placementAfterDedication");
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-save")
     );
     expect(
       await within(dialog).findByTestId("content-image-attributes-error")
     ).toHaveTextContent("cannot also be referenced");
-    expect(
-      within(dialog).getByTestId("content-image-placement")
-    ).toHaveValue("after-dedication");
+    expect(within(dialog).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementAfterDedication");
     expect(
       within(dialog).getByTestId("content-image-placement-auto-note")
     ).toHaveTextContent("contentImages.autoPlacedNote");
@@ -635,9 +624,7 @@ describe("Content images placement acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    fireEvent.change(within(dialog).getByTestId("content-image-placement"), {
-      target: { value: "before-chapter" },
-    });
+    await chooseOption(within(dialog).getByTestId("content-image-placement"), "contentImages.attributesDialog.placementBeforeChapter");
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-save")
     );
@@ -705,12 +692,10 @@ describe("Content images placement acceptance", () => {
       screen.getByTestId("content-image-auto-placed-images/map.png")
     ).toHaveTextContent("contentImages.autoPlacedNote");
     const reopened = await openAttributes();
-    expect(
-      within(reopened).getByTestId("content-image-placement")
-    ).toHaveValue("before-chapter");
+    expect(within(reopened).getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementBeforeChapter");
     expect(
       within(reopened).getByTestId("content-image-placement-chapter")
-    ).toHaveValue("2");
+    ).toHaveTextContent("2. Chapter 1");
   });
 
   it("renders Auto-placed badge/note for a placed row and leaves non-placed Used rows unchanged", async () => {

@@ -16,6 +16,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { chooseOption } from "../test/select";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -137,11 +138,8 @@ async function openAttributes() {
   return screen.findByTestId("content-image-attributes-dialog");
 }
 
-function choosePrintableArea(dialog: HTMLElement) {
-  fireEvent.change(
-    within(dialog).getByTestId("content-image-page-container"),
-    { target: { value: "printable-area" } }
-  );
+async function choosePrintableArea(dialog: HTMLElement) {
+  await chooseOption(within(dialog).getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerPrintable");
 }
 
 describe("Content images anchor acceptance", () => {
@@ -204,11 +202,9 @@ describe("Content images anchor acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("full-page");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
-    choosePrintableArea(dialog);
+    await choosePrintableArea(dialog);
     expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
     expect(
       within(dialog).getByTestId("content-image-anchor-center")
@@ -340,11 +336,9 @@ describe("Content images anchor acceptance", () => {
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.click(pageBreak);
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("full-page");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
-    choosePrintableArea(dialog);
+    await choosePrintableArea(dialog);
     expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
     expect(
       within(dialog).getByTestId("content-image-anchor-center")
@@ -431,7 +425,7 @@ describe("Content images anchor acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    choosePrintableArea(dialog);
+    await choosePrintableArea(dialog);
 
     for (const [value, labelKey] of ANCHOR_OPTIONS) {
       const radio = within(dialog).getByTestId(
@@ -611,7 +605,7 @@ describe("Content images anchor acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    choosePrintableArea(dialog);
+    await choosePrintableArea(dialog);
     fireEvent.click(
       within(dialog).getByTestId("content-image-anchor-bottom-center")
     );

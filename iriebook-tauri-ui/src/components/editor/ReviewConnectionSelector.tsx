@@ -21,6 +21,16 @@ export function ReviewConnectionSelector({
   const current = view?.roles.assessor ?? "";
   const empty = view !== null && connections.length === 0;
   const label = t("editor.workflow.reviewConnection");
+  const options = view === null
+    ? [{ value: "", label: t("editor.workflow.reviewConnectionLoading") }]
+    : empty
+      ? [{ value: "", label: t("editor.workflow.reviewConnectionEmpty") }]
+      : [
+          ...(!current
+            ? [{ value: "", label: t("editor.workflow.reviewConnectionPlaceholder"), disabled: true }]
+            : []),
+          ...connections.map(connection => ({ value: connection.id, label: connection.name })),
+        ];
   return (
     <Select
       aria-label={label}
@@ -29,25 +39,10 @@ export function ReviewConnectionSelector({
       className="h-8 w-auto max-w-[13rem] py-0 text-xs"
       disabled={busy || view === null || empty}
       value={current}
-      onChange={event => {
-        const connection = event.target.value;
+      options={options}
+      onChange={connection => {
         if (connection) onSelect(connection);
       }}
-    >
-      {view === null ? (
-        <option value="">{t("editor.workflow.reviewConnectionLoading")}</option>
-      ) : empty ? (
-        <option value="">{t("editor.workflow.reviewConnectionEmpty")}</option>
-      ) : (
-        <>
-          {!current && (
-            <option value="" disabled>{t("editor.workflow.reviewConnectionPlaceholder")}</option>
-          )}
-          {connections.map(connection => (
-            <option key={connection.id} value={connection.id}>{connection.name}</option>
-          ))}
-        </>
-      )}
-    </Select>
+    />
   );
 }

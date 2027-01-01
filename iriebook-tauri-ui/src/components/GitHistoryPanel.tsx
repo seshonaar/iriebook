@@ -5,6 +5,7 @@ import { useAppContext } from "../contexts/AppContext";
 import { setCommitHistory, openDiffTab } from "../contexts/actions";
 import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/scroll-area";
+import { Select } from "./ui/select";
 import { RefreshCw, History, FileText, Loader2 } from "lucide-react";
 
 const COMMIT_HISTORY_LIMIT = 1000;
@@ -118,22 +119,17 @@ export function GitHistoryPanel() {
       <div className="flex justify-between items-center gap-2 px-1">
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>{t('git.history.range.label')}</span>
-          <select
+          <Select
             value={historyRange}
-            onChange={(event) => setHistoryRange(event.target.value as HistoryRange)}
-            className="h-7 rounded-md border border-input bg-popover px-2 text-xs text-popover-foreground [color-scheme:light] dark:[color-scheme:dark]"
+            onChange={(value) => setHistoryRange(value as HistoryRange)}
+            className="h-7 w-auto text-xs"
             aria-label={t('git.history.range.label')}
-          >
-            <option className="bg-popover text-popover-foreground" value="threeMonths">
-              {t('git.history.range.threeMonths')}
-            </option>
-            <option className="bg-popover text-popover-foreground" value="year">
-              {t('git.history.range.year')}
-            </option>
-            <option className="bg-popover text-popover-foreground" value="beginning">
-              {t('git.history.range.beginning')}
-            </option>
-          </select>
+            options={[
+              { value: "threeMonths", label: t('git.history.range.threeMonths') },
+              { value: "year", label: t('git.history.range.year') },
+              { value: "beginning", label: t('git.history.range.beginning') },
+            ]}
+          />
         </label>
         <Button 
           variant="ghost" 

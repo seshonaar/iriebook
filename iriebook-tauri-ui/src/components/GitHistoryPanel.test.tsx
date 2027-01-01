@@ -5,6 +5,7 @@ import { AppProvider, useAppContext } from "../contexts/AppContext";
 import { setFolder, setGitSyncStatus } from "../contexts/actions";
 import { commands, type DiffComparison } from "../bindings";
 import React, { useEffect } from "react";
+import { chooseOption } from "../test/select";
 
 function mockComparison(): DiffComparison {
   return {
@@ -78,7 +79,9 @@ describe("GitHistoryPanel", () => {
       );
     });
 
-    expect(screen.getByLabelText("git.history.range.label")).toHaveValue("threeMonths");
+    expect(screen.getByRole("combobox", { name: "git.history.range.label" })).toHaveTextContent(
+      "git.history.range.threeMonths"
+    );
   });
 
   it("loads all commit history when beginning is selected", async () => {
@@ -92,9 +95,10 @@ describe("GitHistoryPanel", () => {
       expect(mockedCommands.gitGetLog).toHaveBeenCalled();
     });
 
-    fireEvent.change(screen.getByLabelText("git.history.range.label"), {
-      target: { value: "beginning" },
-    });
+    await chooseOption(
+      screen.getByRole("combobox", { name: "git.history.range.label" }),
+      "git.history.range.beginning"
+    );
 
     await waitFor(() => {
       expect(mockedCommands.gitGetLog).toHaveBeenLastCalledWith(

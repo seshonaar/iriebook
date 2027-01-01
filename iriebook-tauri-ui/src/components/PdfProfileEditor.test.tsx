@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PdfProfileDocument } from "../bindings";
 import { PdfProfileEditor } from "./PdfProfileEditor";
+import { chooseOption } from "../test/select";
 
 function document(): PdfProfileDocument {
   return {
@@ -139,7 +140,7 @@ describe("PdfProfileEditor", () => {
     await user.click(screen.getByLabelText("pdfProfile.editor.page.justified"));
     expect(draft().render?.justified).toBe(false);
 
-    await user.selectOptions(screen.getByTestId("pdf-profile-font-family"), "EB Garamond");
+    await chooseOption(screen.getByTestId("pdf-profile-font-family"), "EB Garamond", user);
     expect(draft().render?.font_family).toBe("EB Garamond");
   });
 
@@ -151,7 +152,7 @@ describe("PdfProfileEditor", () => {
 
     await user.click(screen.getByTestId("pdf-profile-advanced-toggle"));
 
-    expect(screen.getByTestId("pdf-profile-engine")).toHaveValue("xelatex");
+    expect(screen.getByTestId("pdf-profile-engine")).toHaveTextContent("xelatex");
     await user.click(screen.getByTestId("pdf-profile-enabled"));
     expect(draft().render?.enabled).toBe(false);
   });

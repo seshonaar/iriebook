@@ -19,6 +19,7 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Select } from "./ui/select";
 
 const ANCHOR_OPTIONS: Array<{ value: ContentImageAnchor; labelKey: string }> = [
   { value: "top-left", labelKey: "contentImages.attributesDialog.anchorOptions.topLeft" },
@@ -234,28 +235,30 @@ export function ContentImageAttributesDialog({
                   <legend className="text-sm font-medium">
                     {t("contentImages.attributesDialog.pageContainerLabel")}
                   </legend>
-                  <select
+                  <Select
                     aria-label={t("contentImages.attributesDialog.pageContainerLabel")}
-                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
                     data-testid="content-image-page-container"
                     value={pageContainer}
                     disabled={busy}
-                    onChange={(event) => {
-                      const next = event.target.value as ContentImagePageContainer;
+                    options={[
+                      {
+                        value: "printable-area",
+                        label: t("contentImages.attributesDialog.pageContainerPrintable"),
+                      },
+                      {
+                        value: "full-page",
+                        label: t("contentImages.attributesDialog.pageContainerFull"),
+                      },
+                    ]}
+                    onChange={(value) => {
+                      const next = value as ContentImagePageContainer;
                       setPageContainer(next);
                       if (next === "full-page") {
                         setAnchor("center");
                         setPageFill("crop");
                       }
                     }}
-                  >
-                    <option value="printable-area">
-                      {t("contentImages.attributesDialog.pageContainerPrintable")}
-                    </option>
-                    <option value="full-page">
-                      {t("contentImages.attributesDialog.pageContainerFull")}
-                    </option>
-                  </select>
+                  />
                   <p className="text-xs text-muted-foreground">
                     {t("contentImages.attributesDialog.pageContainerHint")}
                   </p>
@@ -265,23 +268,23 @@ export function ContentImageAttributesDialog({
                     <legend className="text-sm font-medium">
                       {t("contentImages.attributesDialog.pageFillLabel")}
                     </legend>
-                    <select
+                    <Select
                       aria-label={t("contentImages.attributesDialog.pageFillLabel")}
-                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
                       data-testid="content-image-page-fill"
                       value={pageFill}
                       disabled={busy}
-                      onChange={(event) =>
-                        setPageFill(event.target.value as ContentImagePageFill)
-                      }
-                    >
-                      <option value="crop">
-                        {t("contentImages.attributesDialog.pageFillCrop")}
-                      </option>
-                      <option value="fit">
-                        {t("contentImages.attributesDialog.pageFillFit")}
-                      </option>
-                    </select>
+                      options={[
+                        {
+                          value: "crop",
+                          label: t("contentImages.attributesDialog.pageFillCrop"),
+                        },
+                        {
+                          value: "fit",
+                          label: t("contentImages.attributesDialog.pageFillFit"),
+                        },
+                      ]}
+                      onChange={(value) => setPageFill(value as ContentImagePageFill)}
+                    />
                     <p className="text-xs text-muted-foreground">
                       {t("contentImages.attributesDialog.fullPageHint")}
                     </p>
@@ -319,14 +322,29 @@ export function ContentImageAttributesDialog({
                   <legend className="text-sm font-medium">
                     {t("contentImages.attributesDialog.placementLabel")}
                   </legend>
-                  <select
+                  <Select
                     aria-label={t("contentImages.attributesDialog.placementLabel")}
-                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
                     data-testid="content-image-placement"
                     value={placementKind}
                     disabled={busy}
-                    onChange={(event) => {
-                      const next = event.target.value as PlacementKind;
+                    options={[
+                      {
+                        value: "none",
+                        label: t("contentImages.attributesDialog.placementNone"),
+                      },
+                      {
+                        value: "after-dedication",
+                        label: t("contentImages.attributesDialog.placementAfterDedication"),
+                        disabled: !hasDedication,
+                      },
+                      {
+                        value: "before-chapter",
+                        label: t("contentImages.attributesDialog.placementBeforeChapter"),
+                        disabled: chapters.length === 0,
+                      },
+                    ]}
+                    onChange={(value) => {
+                      const next = value as PlacementKind;
                       setPlacementKind(next);
                       if (
                         next === "before-chapter" &&
@@ -338,42 +356,30 @@ export function ContentImageAttributesDialog({
                         setPlacementChapterOrdinal(chapters[0]?.ordinal ?? null);
                       }
                     }}
-                  >
-                    <option value="none">
-                      {t("contentImages.attributesDialog.placementNone")}
-                    </option>
-                    <option value="after-dedication" disabled={!hasDedication}>
-                      {t("contentImages.attributesDialog.placementAfterDedication")}
-                    </option>
-                    <option value="before-chapter" disabled={chapters.length === 0}>
-                      {t("contentImages.attributesDialog.placementBeforeChapter")}
-                    </option>
-                  </select>
+                  />
                   {placementKind === "before-chapter" && (
-                    <select
+                    <Select
                       aria-label={t("contentImages.attributesDialog.placementChapterLabel")}
-                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
                       data-testid="content-image-placement-chapter"
-                      value={placementChapterOrdinal ?? ""}
+                      value={placementChapterOrdinal === null ? "" : String(placementChapterOrdinal)}
                       disabled={busy || chapters.length === 0}
-                      onChange={(event) =>
-                        setPlacementChapterOrdinal(Number(event.target.value))
-                      }
-                    >
-                      {missingStoredChapter && (
-                        <option value={missingStoredChapter.chapter}>
-                          {t("contentImages.attributesDialog.placementChapterUnavailable", {
-                            position: missingStoredChapter.chapter,
-                            title: missingStoredChapter.title,
-                          })}
-                        </option>
-                      )}
-                      {chapters.map((chapter) => (
-                        <option key={chapter.ordinal} value={chapter.ordinal}>
-                          {`${chapter.ordinal}. ${chapter.title}`}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        ...(missingStoredChapter
+                          ? [{
+                              value: String(missingStoredChapter.chapter),
+                              label: t("contentImages.attributesDialog.placementChapterUnavailable", {
+                                position: missingStoredChapter.chapter,
+                                title: missingStoredChapter.title,
+                              }),
+                            }]
+                          : []),
+                        ...chapters.map((chapter) => ({
+                          value: String(chapter.ordinal),
+                          label: `${chapter.ordinal}. ${chapter.title}`,
+                        })),
+                      ]}
+                      onChange={(value) => setPlacementChapterOrdinal(Number(value))}
+                    />
                   )}
                   <p className="text-xs text-muted-foreground">
                     {t("contentImages.attributesDialog.placementHint")}

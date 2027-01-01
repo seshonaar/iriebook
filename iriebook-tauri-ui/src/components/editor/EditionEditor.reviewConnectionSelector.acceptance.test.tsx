@@ -5,10 +5,12 @@
 //! revision-checked assessor persistence, loading/write/refusal states,
 //! placeholder/empty states, Review start resolution, and load gating.
 
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type ConnectionSettingsView, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
+import { chooseOption } from "../../test/select";
 
 function connection(id: string, name: string) {
   return {
@@ -83,10 +85,10 @@ async function openEditor() {
   return screen.findByRole("combobox", { name: "editor.workflow.reviewConnection" });
 }
 
-async function openReadyEditor(expectedValue = "primary") {
+async function openReadyEditor(expectedName = "Primary") {
   const select = await openEditor();
   await waitFor(() => expect(select).toBeEnabled());
-  await waitFor(() => expect(select).toHaveValue(expectedValue));
+  await waitFor(() => expect(select).toHaveTextContent(expectedName));
   return select;
 }
 
@@ -119,28 +121,28 @@ describe("Review connection selector acceptance", () => {
           translator: "primary",
         }),
       });
-    const select = await openReadyEditor("primary");
+    const user = userEvent.setup();
+    const select = await openReadyEditor("Primary");
     const review = screen.getByRole("button", { name: "editor.workflow.reviewWithAi" });
-    expect(review.nextElementSibling?.querySelector("select")).toBe(select);
+    expect(review.nextElementSibling).toBe(select);
     expect(select).toHaveAccessibleName("editor.workflow.reviewConnection");
     expect(select).toHaveAttribute("title", "editor.workflow.reviewConnection");
-    expect(select).toHaveValue("primary");
-    const options = within(select).getAllByRole("option");
+    expect(select).toHaveTextContent("Primary");
+    await user.click(select);
+    const options = screen.getAllByRole("option");
     expect(options.map(option => option.textContent)).toEqual(["Primary", "Second", "Third"]);
-    expect(options.map(option => option.getAttribute("value"))).toEqual(["primary", "second", "third"]);
-
-    fireEvent.change(select, { target: { value: "second" } });
+    await user.click(screen.getByRole("option", { name: "Second" }));
     await waitFor(() => expect(commands.translationConnectionsSetRole).toHaveBeenCalledWith(
       "assessor", "second", "rev-7",
     ));
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
 
     // The next write uses the revision returned by the backend, not a stale view.
-    fireEvent.change(select, { target: { value: "third" } });
+    await chooseOption(select, "Third");
     await waitFor(() => expect(commands.translationConnectionsSetRole).toHaveBeenLastCalledWith(
       "assessor", "third", "rev-8",
     ));
-    await waitFor(() => expect(select).toHaveValue("third"));
+    await waitFor(() => expect(select).toHaveTextContent("Third"));
     expect(commands.translationConnectionsSetRole).toHaveBeenCalledTimes(2);
     for (const [role] of vi.mocked(commands.translationConnectionsSetRole).mock.calls) {
       expect(role).toBe("assessor");
@@ -156,22 +158,21 @@ describe("Review connection selector acceptance", () => {
       status: "ok",
       data: settings("primary", { revision: "rev-8" }),
     });
+    const user = userEvent.setup();
     const select = await openEditor();
-    await waitFor(() => expect(select).toHaveDisplayValue("editor.workflow.reviewConnectionPlaceholder"));
+    await waitFor(() => expect(select).toHaveTextContent("editor.workflow.reviewConnectionPlaceholder"));
 
     expect(select).toBeEnabled();
-    expect(select).toHaveValue("");
-    const placeholder = within(select).getByRole("option", {
+    await user.click(select);
+    const placeholder = screen.getByRole("option", {
       name: "editor.workflow.reviewConnectionPlaceholder",
     });
-    expect(placeholder).toBeDisabled();
-
-    fireEvent.change(select, { target: { value: "primary" } });
+    expect(placeholder).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("option", { name: "Primary" }));
     await waitFor(() => expect(commands.translationConnectionsSetRole).toHaveBeenCalledWith(
       "assessor", "primary", "rev-7",
     ));
-    await waitFor(() => expect(select).toHaveValue("primary"));
-    expect(select).toHaveDisplayValue("Primary");
+    await waitFor(() => expect(select).toHaveTextContent("Primary"));
   });
 
   it("renders a disabled empty state when no connections are saved", async () => {
@@ -179,11 +180,13 @@ describe("Review connection selector acceptance", () => {
       status: "ok",
       data: settings(null, { connections: [], translator: null }),
     });
+    const user = userEvent.setup();
     const select = await openEditor();
-    await waitFor(() => expect(select).toHaveDisplayValue("editor.workflow.reviewConnectionEmpty"));
+    await waitFor(() => expect(select).toHaveTextContent("editor.workflow.reviewConnectionEmpty"));
 
     expect(select).toBeDisabled();
-    fireEvent.change(select, { target: { value: "primary" } });
+    await user.click(select);
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
     expect(commands.translationConnectionsSetRole).not.toHaveBeenCalled();
   });
 
@@ -192,25 +195,27 @@ describe("Review connection selector acceptance", () => {
     vi.mocked(commands.translationConnectionsView).mockImplementationOnce(
       () => new Promise(resolve => { resolveView = resolve; }),
     );
+    const user = userEvent.setup();
     const select = await openEditor();
     expect(select).toBeDisabled();
-    expect(select).toHaveDisplayValue("editor.workflow.reviewConnectionLoading");
+    expect(select).toHaveTextContent("editor.workflow.reviewConnectionLoading");
 
     act(() => resolveView({ status: "ok", data: settings("primary") }));
-    await waitFor(() => expect(select).toHaveValue("primary"));
+    await waitFor(() => expect(select).toHaveTextContent("Primary"));
     expect(select).toBeEnabled();
 
     let resolveWrite!: (value: { status: "ok"; data: ConnectionSettingsView }) => void;
     vi.mocked(commands.translationConnectionsSetRole).mockImplementationOnce(
       () => new Promise(resolve => { resolveWrite = resolve; }),
     );
-    fireEvent.change(select, { target: { value: "second" } });
+    await user.click(select);
+    await user.click(screen.getByRole("option", { name: "Second" }));
     await waitFor(() => expect(select).toBeDisabled());
-    expect(select).toHaveValue("primary");
+    expect(select).toHaveTextContent("Primary");
     expect(commands.translationConnectionsSetRole).toHaveBeenCalledWith("assessor", "second", "rev-7");
 
     act(() => resolveWrite({ status: "ok", data: settings("second", { revision: "rev-8" }) }));
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
     expect(select).toBeEnabled();
   });
 
@@ -224,22 +229,22 @@ describe("Review connection selector acceptance", () => {
         status: "ok",
         data: settings("second", { revision: "rev-8" }),
       });
-    const select = await openReadyEditor("primary");
+    const select = await openReadyEditor("Primary");
 
-    fireEvent.change(select, { target: { value: "second" } });
+    await chooseOption(select, "Second");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Connection settings changed since this view was loaded; reload before saving",
     );
-    expect(select).toHaveValue("primary");
+    expect(select).toHaveTextContent("Primary");
     await waitFor(() => expect(select).toBeEnabled());
 
-    fireEvent.change(select, { target: { value: "second" } });
+    await chooseOption(select, "Second");
     await waitFor(() => expect(commands.translationConnectionsSetRole).toHaveBeenCalledTimes(2));
     expect(vi.mocked(commands.translationConnectionsSetRole).mock.calls).toEqual([
       ["assessor", "second", "rev-7"],
       ["assessor", "second", "rev-7"],
     ]);
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -260,9 +265,9 @@ describe("Review connection selector acceptance", () => {
         alignment_location: null,
       },
     });
-    const select = await openReadyEditor("primary");
-    fireEvent.change(select, { target: { value: "second" } });
-    await waitFor(() => expect(select).toHaveValue("second"));
+    const select = await openReadyEditor("Primary");
+    await chooseOption(select, "Second");
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
 
     fireEvent.click(screen.getByRole("button", { name: "editor.workflow.reviewWithAi" }));
     await waitFor(() => expect(commands.translationAssessmentStart).toHaveBeenCalledWith(
@@ -279,13 +284,13 @@ describe("Review connection selector acceptance", () => {
       <EditionEditor bookPath={editorPath} libraryPath="/library" active settingsRevision={0} />,
     );
     const select = await screen.findByRole("combobox", { name: "editor.workflow.reviewConnection" });
-    await waitFor(() => expect(select).toHaveValue("primary"));
+    await waitFor(() => expect(select).toHaveTextContent("Primary"));
 
     rerender(
       <EditionEditor bookPath={editorPath} libraryPath="/library" active settingsRevision={1} />,
     );
     await waitFor(() => expect(commands.translationConnectionsView).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
   });
 
   it("keeps the selector unavailable when Review with AI is not offered and loads only when the tools tab needs roles", async () => {
@@ -334,7 +339,7 @@ describe("Review connection selector acceptance", () => {
         onOpenTranslationSettings={() => {}} />,
     );
     const select = await screen.findByRole("combobox", { name: "editor.workflow.reviewConnection" });
-    await waitFor(() => expect(select).toHaveValue("primary"));
+    await waitFor(() => expect(select).toHaveTextContent("Primary"));
     expect(commands.translationConnectionsView).toHaveBeenCalled();
   });
 });

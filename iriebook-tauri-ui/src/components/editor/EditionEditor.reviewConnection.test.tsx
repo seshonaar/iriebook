@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type ConnectionSettingsView, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
+import { chooseOption } from "../../test/select";
 
 function connection(id: string, name: string) {
   return {
@@ -84,15 +85,15 @@ describe("review AI connection selector", () => {
     });
     const select = await openEditor();
     const review = screen.getByRole("button", { name: "editor.workflow.reviewWithAi" });
-    expect(select).toHaveValue("primary");
-    expect(review.nextElementSibling?.querySelector("select")).toBe(select);
+    expect(select).toHaveTextContent("Primary");
+    expect(review.nextElementSibling).toBe(select);
 
-    fireEvent.change(select, { target: { value: "second" } });
+    await chooseOption(select, "Second");
 
     await waitFor(() => expect(commands.translationConnectionsSetRole).toHaveBeenCalledWith(
       "assessor", "second", "rev-7",
     ));
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
   });
 
   it("keeps the previous selection and surfaces the backend error when the role write is refused", async () => {
@@ -102,12 +103,12 @@ describe("review AI connection selector", () => {
     });
     const select = await openEditor();
 
-    fireEvent.change(select, { target: { value: "second" } });
+    await chooseOption(select, "Second");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Connection settings changed since this view was loaded; reload before saving",
     );
-    expect(select).toHaveValue("primary");
+    expect(select).toHaveTextContent("Primary");
   });
 
   it("disables the selector while the connection view loads and while a role write is in flight", async () => {
@@ -117,22 +118,22 @@ describe("review AI connection selector", () => {
     );
     const select = await openEditor();
     expect(select).toBeDisabled();
-    expect(select).toHaveDisplayValue("editor.workflow.reviewConnectionLoading");
+    expect(select).toHaveTextContent("editor.workflow.reviewConnectionLoading");
 
     act(() => resolveView({ status: "ok", data: settings("primary") }));
-    await waitFor(() => expect(select).toHaveValue("primary"));
+    await waitFor(() => expect(select).toHaveTextContent("Primary"));
     expect(select).toBeEnabled();
 
     let resolveRole!: (value: { status: "ok"; data: ConnectionSettingsView }) => void;
     vi.mocked(commands.translationConnectionsSetRole).mockImplementationOnce(
       () => new Promise(resolve => { resolveRole = resolve; }),
     );
-    fireEvent.change(select, { target: { value: "second" } });
+    await chooseOption(select, "Second");
     await waitFor(() => expect(select).toBeDisabled());
     expect(commands.translationConnectionsSetRole).toHaveBeenCalledWith("assessor", "second", "rev-7");
 
     act(() => resolveRole({ status: "ok", data: settings("second") }));
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
     expect(select).toBeEnabled();
   });
 
@@ -144,7 +145,7 @@ describe("review AI connection selector", () => {
     const select = await openEditor();
 
     expect(select).toBeDisabled();
-    expect(select).toHaveDisplayValue("editor.workflow.reviewConnectionEmpty");
+    expect(select).toHaveTextContent("editor.workflow.reviewConnectionEmpty");
   });
 
   it("stays unavailable whenever Review with AI is not offered", async () => {
@@ -173,13 +174,13 @@ describe("review AI connection selector", () => {
       <EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active settingsRevision={0} />,
     );
     const select = await screen.findByRole("combobox", { name: "editor.workflow.reviewConnection" });
-    expect(select).toHaveValue("primary");
+    expect(select).toHaveTextContent("Primary");
 
     rerender(
       <EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active settingsRevision={1} />,
     );
 
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
   });
 
   it("lets Review with AI resolve the newly saved assessor role at start", async () => {
@@ -200,8 +201,8 @@ describe("review AI connection selector", () => {
       },
     });
     const select = await openEditor();
-    fireEvent.change(select, { target: { value: "second" } });
-    await waitFor(() => expect(select).toHaveValue("second"));
+    await chooseOption(select, "Second");
+    await waitFor(() => expect(select).toHaveTextContent("Second"));
 
     fireEvent.click(screen.getByRole("button", { name: "editor.workflow.reviewWithAi" }));
 

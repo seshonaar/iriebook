@@ -2,6 +2,28 @@ import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { DEFAULT_PDF_PROFILE } from "../pdfProfile";
 
+// Radix popover/select primitives use pointer capture and viewport scrolling APIs that
+// jsdom does not implement. Keep harmless no-op defaults for widget tests.
+if (!Element.prototype.hasPointerCapture) {
+  Element.prototype.hasPointerCapture = () => false;
+}
+if (!Element.prototype.setPointerCapture) {
+  Element.prototype.setPointerCapture = () => {};
+}
+if (!Element.prototype.releasePointerCapture) {
+  Element.prototype.releasePointerCapture = () => {};
+}
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 // Mock @tauri-apps/api/core (invoke)
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),

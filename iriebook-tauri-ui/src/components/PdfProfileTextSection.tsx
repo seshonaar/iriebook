@@ -70,8 +70,7 @@ export function PdfProfileTextSection({ document, onChange }: PdfProfileTextSect
             id={fontId}
             data-testid="pdf-profile-font-family"
             value={fontValue}
-            onChange={(event) => {
-              const value = event.target.value;
+            onChange={(value) => {
               if (value === CUSTOM_FONT) {
                 setCustomFont(true);
                 return;
@@ -79,14 +78,11 @@ export function PdfProfileTextSection({ document, onChange }: PdfProfileTextSect
               setCustomFont(false);
               onChange(withRender(document, { font_family: value }));
             }}
-          >
-            {FONT_CHOICES.map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-            <option value={CUSTOM_FONT}>{t("pdfProfile.editor.page.fontFamilyCustom")}</option>
-          </Select>
+            options={[
+              ...FONT_CHOICES.map((font) => ({ value: font, label: font })),
+              { value: CUSTOM_FONT, label: t("pdfProfile.editor.page.fontFamilyCustom") },
+            ]}
+          />
           {customFont && (
             <Input
               aria-label={t("pdfProfile.editor.page.customFont")}

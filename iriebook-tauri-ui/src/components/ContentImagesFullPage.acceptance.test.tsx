@@ -18,6 +18,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { chooseOption } from "../test/select";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -184,12 +185,8 @@ describe("Content images full physical page acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("full-page");
-    expect(
-      within(dialog).getByTestId("content-image-page-fill")
-    ).toHaveValue("crop");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
+    expect(within(dialog).getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
     expect(dialog).toHaveTextContent(
       "contentImages.attributesDialog.pageContainerLabel"
@@ -204,10 +201,7 @@ describe("Content images full physical page acceptance", () => {
       "contentImages.attributesDialog.fullPageHint"
     );
 
-    fireEvent.change(
-      within(dialog).getByTestId("content-image-page-container"),
-      { target: { value: "printable-area" } }
-    );
+    await chooseOption(within(dialog).getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerPrintable");
     expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
     expect(
       within(dialog).getByTestId("content-image-anchor-center")
@@ -222,24 +216,14 @@ describe("Content images full physical page acceptance", () => {
       within(dialog).getByTestId("content-image-anchor-bottom-right")
     ).toBeChecked();
 
-    fireEvent.change(
-      within(dialog).getByTestId("content-image-page-container"),
-      { target: { value: "full-page" } }
-    );
+    await chooseOption(within(dialog).getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerFull");
     expect(
       within(dialog).queryByTestId("content-image-anchor-center")
     ).not.toBeInTheDocument();
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
-    expect(
-      within(dialog).getByTestId("content-image-page-fill")
-    ).toHaveValue("crop");
-    fireEvent.change(
-      within(dialog).getByTestId("content-image-page-fill"),
-      { target: { value: "fit" } }
-    );
-    expect(
-      within(dialog).getByTestId("content-image-page-fill")
-    ).toHaveValue("fit");
+    expect(within(dialog).getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
+    await chooseOption(within(dialog).getByTestId("content-image-page-fill"), "contentImages.attributesDialog.pageFillFit");
+    expect(within(dialog).getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillFit");
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-save")
     );
@@ -325,12 +309,8 @@ describe("Content images full physical page acceptance", () => {
     expect(
       within(dialog).getByTestId("content-image-attributes-page-break")
     ).toBeChecked();
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("full-page");
-    expect(
-      within(dialog).getByTestId("content-image-page-fill")
-    ).toHaveValue("crop");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
+    expect(within(dialog).getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.click(
@@ -410,12 +390,8 @@ describe("Content images full physical page acceptance", () => {
       "content-image-attributes-page-break"
     );
     expect(pageBreak).toBeChecked();
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("full-page");
-    expect(
-      within(dialog).getByTestId("content-image-page-fill")
-    ).toHaveValue("fit");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
+    expect(within(dialog).getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillFit");
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.click(pageBreak);
@@ -430,12 +406,8 @@ describe("Content images full physical page acceptance", () => {
 
     fireEvent.click(pageBreak);
     expect(pageBreak).toBeChecked();
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("full-page");
-    expect(
-      within(dialog).getByTestId("content-image-page-fill")
-    ).toHaveValue("crop");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
+    expect(within(dialog).getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.click(pageBreak);
@@ -508,9 +480,7 @@ describe("Content images full physical page acceptance", () => {
     expect(
       within(dialog).getByTestId("content-image-attributes-page-break")
     ).toBeChecked();
-    expect(
-      within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("printable-area");
+    expect(within(dialog).getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerPrintable");
     expect(
       within(dialog).queryByTestId("content-image-page-fill")
     ).not.toBeInTheDocument();

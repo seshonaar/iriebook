@@ -23,7 +23,6 @@
     "availableModels": "Available models",
     "chooseModel": "Choose from {{count}} discovered model(s)",
     "noModelsMatch": "No models match this filter",
-    "modelsShown": "{{shown}} of {{total}} models shown",
     "advanced": "Advanced settings",
     "contextWindow": "Context window (tokens)",
     "contextWindowHint": "Leave empty to use the default window",

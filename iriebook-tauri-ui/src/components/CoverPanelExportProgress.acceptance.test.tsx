@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { CoverPanel } from "./CoverPanel";
+import { chooseOption } from "../test/select";
 import coverCopy from "../i18n/locales/en/cover.json";
 import {
   commands,
@@ -103,9 +104,10 @@ function panelState(overrides: Partial<CoverPanelState> = {}): CoverPanelState {
 async function openPanelWithProfile() {
   const user = userEvent.setup();
   render(<CoverPanel bookPath="/tmp/book.md" />);
-  await user.selectOptions(
-    await screen.findByLabelText("cover.output.label"),
-    "draft_2_digital"
+  await chooseOption(
+    screen.getByRole("combobox", { name: "cover.output.label" }),
+    /Draft2Digital/,
+    user
   );
   await screen.findByTestId("cover-wrap-export");
   return user;

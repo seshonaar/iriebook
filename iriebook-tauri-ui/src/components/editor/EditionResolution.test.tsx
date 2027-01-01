@@ -4,6 +4,7 @@ import { undo } from "@codemirror/commands";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
+import { chooseOption } from "../../test/select";
 
 function fixture(text = "Local", revision = "reviewed"): EditorWorkspace {
   return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision, saved_revision: "saved", dirty: false,
@@ -24,7 +25,7 @@ describe("resolution loads versus editor acknowledgments", () => {
     const resolved = fixture("Observed", "resolved"); resolved.review = null;
     vi.mocked(commands.editorialApply).mockResolvedValue({ status: "ok", data: resolved });
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
-    fireEvent.change(await screen.findByRole("combobox", { name: "editor.resolution.choice" }), { target: { value: "observed" } });
+    await chooseOption(await screen.findByRole("combobox", { name: "editor.resolution.choice" }), "editor.resolution.observed");
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     await waitFor(() => expect(screen.queryByTestId("editor-review-pending")).not.toBeInTheDocument());
     expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.state.sliceDoc()).toBe("Observed");
@@ -38,7 +39,7 @@ describe("resolution loads versus editor acknowledgments", () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     const content = await screen.findByRole("textbox", { name: "editor.translation" });
     const widget = EditorView.findFromDOM(content)!;
-    fireEvent.change(screen.getByRole("combobox", { name: "editor.resolution.choice" }), { target: { value: "observed" } });
+    await chooseOption(screen.getByRole("combobox", { name: "editor.resolution.choice" }), "editor.resolution.observed");
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     await waitFor(() => expect(commands.editorialApply).toHaveBeenCalledTimes(1));
     act(() => widget.dispatch({ changes: { from: widget.state.doc.length, insert: " newer" } }));

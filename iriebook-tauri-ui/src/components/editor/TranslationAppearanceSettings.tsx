@@ -9,9 +9,8 @@ import {
   useManuscriptTheme,
   useScrollSync,
 } from "./manuscriptPreferences";
+import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
-
-const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 /** Machine-local reading preferences shared by every mounted edition editor. */
 export function TranslationAppearanceSettings() {
@@ -37,12 +36,16 @@ export function TranslationAppearanceSettings() {
           <span className="block text-sm font-medium">{t("editor.fontSize")}</span>
           <span className="block text-xs text-muted-foreground">{t("translation.settings.appearance.fontSizeHint")}</span>
         </span>
-        <select aria-label={t("editor.fontSize")} className={selectClass} value={fontSize}
-          onChange={event => setManuscriptFontSize(event.target.value)}>
-          {manuscriptFontSizes.map(size => (
-            <option key={size} value={size}>{t("editor.fontSizeOption", { size })}</option>
-          ))}
-        </select>
+        <Select
+          aria-label={t("editor.fontSize")}
+          className="w-auto"
+          value={String(fontSize)}
+          options={manuscriptFontSizes.map(size => ({
+            value: String(size),
+            label: t("editor.fontSizeOption", { size }),
+          }))}
+          onChange={size => setManuscriptFontSize(Number(size))}
+        />
       </label>
 
       <label className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
@@ -50,12 +53,16 @@ export function TranslationAppearanceSettings() {
           <span className="block text-sm font-medium">{t("editor.manuscriptTheme.label")}</span>
           <span className="block text-xs text-muted-foreground">{t("translation.settings.appearance.themeHint")}</span>
         </span>
-        <select aria-label={t("editor.manuscriptTheme.label")} className={selectClass} value={theme}
-          onChange={event => setManuscriptTheme(event.target.value)}>
-          {manuscriptThemes.map(option => (
-            <option key={option} value={option}>{t(`editor.manuscriptTheme.${option}`)}</option>
-          ))}
-        </select>
+        <Select
+          aria-label={t("editor.manuscriptTheme.label")}
+          className="w-auto"
+          value={theme}
+          options={manuscriptThemes.map(option => ({
+            value: option,
+            label: t(`editor.manuscriptTheme.${option}`),
+          }))}
+          onChange={option => setManuscriptTheme(option)}
+        />
       </label>
     </section>
   );

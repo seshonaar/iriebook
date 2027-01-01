@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../../bindings";
 import { sourcePlan, sourcePreview, sourceWorkspace } from "../../test/editorialSourceFixtures";
+import userEvent from "@testing-library/user-event";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
+import { chooseOption } from "../../test/select";
 
 describe("explicit source correspondence and order confirmation", () => {
   beforeEach(() => {
@@ -17,10 +19,16 @@ describe("explicit source correspondence and order confirmation", () => {
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.preview" }));
     const selects = await screen.findAllByRole("combobox");
     expect(commands.editorialSourcePreview).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "reviewed", review_id: "review" }, null);
-    expect(selects.every(select => (select as HTMLSelectElement).value === "")).toBe(true);
+    for (const select of selects) {
+      expect(select).toHaveTextContent("editor.resolution.choose");
+    }
     expect(screen.getByText("editor.structure.uncertain")).toBeInTheDocument();
     expect(screen.getByText("Captured retained")).toBeInTheDocument();
-    expect(screen.getAllByRole("option", { name: /editor.structure.restore/ })).toHaveLength(2);
+    const user = userEvent.setup();
+    await user.click(selects[0]);
+    expect(screen.getAllByRole("option", { name: /editor.structure.restore/ })).toHaveLength(1);
+    expect(screen.getByRole("option", { name: /old-one/ })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(commands.editorialSourcePlan).not.toHaveBeenCalled();
     expect(commands.editorialApply).not.toHaveBeenCalled();
   });
@@ -30,8 +38,8 @@ describe("explicit source correspondence and order confirmation", () => {
     render(<EditorialSourceAdoption workspace={sourceWorkspace()} disabled={false} adopt={adopt} />);
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.preview" }));
     const selects = await screen.findAllByRole("combobox");
-    fireEvent.change(selects[0], { target: { value: "old-one" } });
-    fireEvent.change(selects[1], { target: { value: "new" } });
+    await chooseOption(selects[0], /old-one/);
+    await chooseOption(selects[1], "editor.structure.createEmpty");
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.plan" }));
     const order = await screen.findByTestId("editor-source-publication-order");
     expect(within(order).getByTestId("editor-source-retained-order")).toHaveTextContent("retained");
@@ -49,11 +57,11 @@ describe("explicit source correspondence and order confirmation", () => {
     render(<EditorialSourceAdoption workspace={sourceWorkspace()} disabled={false} adopt={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.preview" }));
     const selects = await screen.findAllByRole("combobox");
-    fireEvent.change(selects[0], { target: { value: "old-one" } });
-    fireEvent.change(selects[1], { target: { value: "new" } });
+    await chooseOption(selects[0], /old-one/);
+    await chooseOption(selects[1], "editor.structure.createEmpty");
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.plan" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "editor.structure.confirmOrder" }));
-    fireEvent.change(selects[1], { target: { value: "retained" } });
+    await chooseOption(selects[1], /retained/);
     expect(screen.queryByTestId("editor-source-publication-order")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "editor.structure.adopt" })).not.toBeInTheDocument();
   });
@@ -70,7 +78,7 @@ describe("explicit source correspondence and order confirmation", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("does not let a late plan response restore a plan invalidated by an assignment change", async () => {
+  it("locks assignment controls while a plan request is pending and shows the returned order", async () => {
     let finish!: (value: Awaited<ReturnType<typeof commands.editorialSourcePlan>>) => void;
     vi.mocked(commands.editorialSourcePlan).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     render(<EditorialSourceAdoption workspace={sourceWorkspace()} disabled={false} adopt={vi.fn()} />);
@@ -78,10 +86,9 @@ describe("explicit source correspondence and order confirmation", () => {
     const selects = await screen.findAllByRole("combobox");
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.plan" }));
     await waitFor(() => expect(commands.editorialSourcePlan).toHaveBeenCalledTimes(1));
-    // A synthetic change also guards handlers against stale in-flight form events.
-    fireEvent.change(selects[0], { target: { value: "retained" } });
+    expect(selects.every(select => select.hasAttribute("disabled"))).toBe(true);
     finish({ status: "ok", data: sourcePlan() });
-    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
-    expect(screen.queryByTestId("editor-source-publication-order")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("editor-source-publication-order")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

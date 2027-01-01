@@ -141,6 +141,6 @@ describe("App Content images tab acceptance", () => {
     );
     expect(
       screen.getByRole("combobox", { name: "contentImages.book.label" })
-    ).toHaveValue("0");
+    ).toHaveTextContent("Alpha");
   });
 });

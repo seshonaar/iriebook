@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../test/select";
 import { CoverPanel } from "./CoverPanel";
 import { toast } from "sonner";
 import { commands, type CoverPanelState } from "../bindings";
@@ -132,7 +133,7 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
 
-    await user.selectOptions(await screen.findByTestId("cover-design-select"), "noir");
+    await chooseOption(await screen.findByTestId("cover-design-select"), "noir", user);
     expect(mockedCommands.coverAssociateDesign).toHaveBeenCalledWith("/tmp/book.md", "noir");
 
     await waitFor(() => expect(screen.getByTestId("cover-design-open")).toBeEnabled());
@@ -250,9 +251,10 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
 
-    await user.selectOptions(
-      await screen.findByLabelText("cover.output.label"),
-      "bookbite"
+    await chooseOption(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      /Bookbite/,
+      user
     );
     await user.click(await screen.findByTestId("cover-wrap-export"));
 
@@ -497,8 +499,7 @@ describe("CoverPanel", () => {
     expect(screen.queryByTestId("cover-effective-cover")).not.toBeInTheDocument();
     expect(screen.queryByTestId("cover-legacy-profile-artwork")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute("data-state", "preview");
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
+    await chooseOption(screen.getByRole("combobox", { name: "cover.output.label" }), /Draft2Digital/, user);
     expect(await screen.findByTestId("cover-print-setup")).toBeInTheDocument();
     expect(screen.getByTestId("cover-setup-defaults-hint")).toBeInTheDocument();
     for (const testId of [
@@ -635,11 +636,7 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "cover.output.label" }),
-      "draft_2_digital"
-    );
+    await chooseOption(screen.getByRole("combobox", { name: "cover.output.label" }), /Draft2Digital/, user);
     await user.click(await screen.findByTestId("cover-wrap-export"));
 
     expect(await screen.findByTestId("cover-wrap-export-loading")).toHaveTextContent(
@@ -703,11 +700,7 @@ describe("CoverPanel", () => {
     });
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "cover.output.label" }),
-      "draft_2_digital"
-    );
+    await chooseOption(screen.getByRole("combobox", { name: "cover.output.label" }), /Draft2Digital/, user);
 
     expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
     const generateButton = await screen.findByTestId("cover-wrap-export");
@@ -723,9 +716,10 @@ describe("CoverPanel", () => {
     );
     expect(await screen.findByTestId("cover-open-export")).toBeInTheDocument();
     expect(mockedCommands.openFile).not.toHaveBeenCalled();
-    await user.selectOptions(
+    await chooseOption(
       screen.getByRole("combobox", { name: "cover.output.label" }),
-      "bookbite"
+      /Bookbite/,
+      user
     );
     expect(screen.queryByTestId("cover-open-export")).not.toBeInTheDocument();
   });
@@ -821,8 +815,7 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
+    await chooseOption(screen.getByRole("combobox", { name: "cover.output.label" }), /Draft2Digital/, user);
 
     const input = screen.getByTestId("cover-page-count");
     await waitFor(() => expect(input).toHaveValue(320));
@@ -869,8 +862,7 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
+    await chooseOption(screen.getByRole("combobox", { name: "cover.output.label" }), /Draft2Digital/, user);
 
     const input = screen.getByTestId("cover-page-count");
     await user.click(screen.getByTestId("cover-wrap-export"));
@@ -990,10 +982,8 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
-
-    await screen.findByRole("option", { name: /Bookbite/ });
     expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
+    await chooseOption(screen.getByRole("combobox", { name: "cover.output.label" }), /Bookbite/, user);
     await waitFor(() => expect(screen.getByTestId("cover-save-setup")).toBeEnabled());
     await user.click(screen.getByTestId("cover-use-front-artwork-on-wrap"));
     await user.click(screen.getByTestId("cover-save-setup"));

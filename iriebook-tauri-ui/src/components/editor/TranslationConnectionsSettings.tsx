@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MoreVertical, RefreshCw } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { Combobox } from "../ui/combobox";
 import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 import type {
   ConnectionCapabilitiesView,
   ConnectionDraft,
@@ -15,7 +17,6 @@ import { useTranslationConnections } from "../../hooks/useTranslationConnections
 const KINDS = ["open_router", "open_code_go", "open_ai_compatible", "deterministic"] as const;
 const EFFORTS = ["none", "minimal", "low", "medium", "high"] as const;
 const fieldClass = "grid gap-1.5 text-sm font-medium";
-const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 const DECLARED: ConnectionCapabilitiesView = {
   model_discovery: true,
@@ -47,14 +48,7 @@ export function TranslationConnectionsSettings() {
   const connections = useTranslationConnections();
   const [draft, setDraft] = useState<ConnectionDraft>(emptyDraft);
   const [models, setModels] = useState<ConnectionModelView[]>([]);
-  const [modelFilter, setModelFilter] = useState("");
   const modelsRequest = useRef(0);
-  const filteredModels = useMemo(() => {
-    const query = modelFilter.trim().toLowerCase();
-    return query
-      ? models.filter(model => model.id.toLowerCase().includes(query))
-      : models;
-  }, [modelFilter, models]);
   const [secret, setSecret] = useState("");
   // Which connection the typed secret belongs to. The secret itself never leaves this input
   // and is never rendered back from the stored view.
@@ -65,7 +59,6 @@ export function TranslationConnectionsSettings() {
     const discovered = await connections.discoverModels(candidate);
     if (request === modelsRequest.current && discovered) {
       setModels(discovered);
-      setModelFilter("");
     }
   };
 
@@ -86,7 +79,6 @@ export function TranslationConnectionsSettings() {
     modelsRequest.current += 1;
     setDraft(next);
     setModels([]);
-    setModelFilter("");
     setSecret("");
     setSecretFor(null);
     // Existing connections can discover models without retyping a stored key. New
@@ -102,7 +94,6 @@ export function TranslationConnectionsSettings() {
       modelsRequest.current += 1;
       setDraft(emptyDraft());
       setModels([]);
-      setModelFilter("");
     }
   };
 
@@ -236,22 +227,26 @@ export function TranslationConnectionsSettings() {
           </label>
           <label className={fieldClass}>
             {t("translation.connections.kindLabel")}
-            <select aria-label={t("translation.connections.kindLabel")} className={selectClass} value={draft.kind}
-              onChange={event => {
+            <Select
+              aria-label={t("translation.connections.kindLabel")}
+              value={draft.kind}
+              options={KINDS.map(kind => ({
+                value: kind,
+                label: t(`translation.connections.kind.${kind}`),
+              }))}
+              onChange={kind => {
                 modelsRequest.current += 1;
                 setModels([]);
-                setModelFilter("");
                 setDraft({
                   ...draft,
-                  kind: event.target.value,
+                  kind,
                   base_url: "",
                   model: "",
                   context_window: null,
                   api_key: null,
                 });
-              }}>
-              {KINDS.map(kind => <option key={kind} value={kind}>{t(`translation.connections.kind.${kind}`)}</option>)}
-            </select>
+              }}
+            />
           </label>
         </div>
         {draft.kind !== "deterministic" && (
@@ -282,43 +277,23 @@ export function TranslationConnectionsSettings() {
         </label>
         {models.length > 0 && (
           <div className="flex flex-col gap-3 rounded-md border bg-background/60 p-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className={fieldClass}>
-                {t("translation.connections.filterModels")}
-                <Input
-                  aria-label={t("translation.connections.filterModels")}
-                  type="search"
-                  value={modelFilter}
-                  placeholder={t("translation.connections.filterModelsHint", { count: models.length })}
-                  onChange={event => setModelFilter(event.target.value)}
-                />
-              </label>
-              <label className={fieldClass}>
-                {t("translation.connections.availableModels")}
-                <select
-                  aria-label={t("translation.connections.availableModels")}
-                  className={selectClass}
-                  value=""
-                  disabled={filteredModels.length === 0}
-                  onChange={event => chooseModel(event.target.value)}
-                >
-                  <option value="">{filteredModels.length > 0
-                    ? t("translation.connections.chooseModel", { count: filteredModels.length })
-                    : t("translation.connections.noModelsMatch")}</option>
-                  {filteredModels.map(model => (
-                    <option key={model.id} value={model.id}>
-                      {model.id}{model.context_window ? ` — ${model.context_window.toLocaleString()} tokens` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t("translation.connections.modelsShown", {
-                shown: filteredModels.length,
-                total: models.length,
-              })}
-            </p>
+            <label className={fieldClass}>
+              {t("translation.connections.availableModels")}
+              <Combobox
+                aria-label={t("translation.connections.availableModels")}
+                value={draft.model}
+                onSelect={chooseModel}
+                options={models.map(model => ({
+                  value: model.id,
+                  label: model.id,
+                  hint: model.context_window ? t("translation.connections.windowShort", { tokens: model.context_window.toLocaleString() }) : undefined,
+                }))}
+                placeholder={t("translation.connections.chooseModel", { count: models.length })}
+                searchLabel={t("translation.connections.filterModels")}
+                searchPlaceholder={t("translation.connections.filterModelsHint", { count: models.length })}
+                emptyMessage={t("translation.connections.noModelsMatch")}
+              />
+            </label>
           </div>
         )}
         {/* Everything below is tuning. A first connection only needs a provider and a model. */}
@@ -343,14 +318,21 @@ export function TranslationConnectionsSettings() {
             </label>
             <label className={fieldClass}>
               {t("translation.connections.reasoningEffort")}
-              <select aria-label={t("translation.connections.reasoningEffort")} className={selectClass}
+              <Select
+                aria-label={t("translation.connections.reasoningEffort")}
                 value={draft.reasoning_effort ?? ""}
-                onChange={event => setDraft({ ...draft, reasoning_effort: event.target.value || null })}>
-                <option value="">{t("translation.connections.effort.endpointDefault")}</option>
-                {EFFORTS.map(effort => (
-                  <option key={effort} value={effort}>{t(`translation.connections.effort.${effort}`)}</option>
-                ))}
-              </select>
+                options={[
+                  { value: "", label: t("translation.connections.effort.endpointDefault") },
+                  ...EFFORTS.map(effort => ({
+                    value: effort,
+                    label: t(`translation.connections.effort.${effort}`),
+                  })),
+                ]}
+                onChange={reasoning_effort => setDraft({
+                  ...draft,
+                  reasoning_effort: reasoning_effort || null,
+                })}
+              />
             </label>
           </div>
         </details>
@@ -367,18 +349,19 @@ export function TranslationConnectionsSettings() {
           {(["translator", "assessor"] as const).map(role => (
             <label key={role} className={fieldClass}>
               {t(`translation.connections.role.${role}`)}
-              <select
+              <Select
                 aria-label={t(`translation.connections.role.${role}`)}
-                className={selectClass}
                 disabled={connections.busy}
                 value={connections.view?.roles[role] ?? ""}
-                onChange={event => void connections.setRole(role, event.target.value || null)}
-              >
-                <option value="">{t("translation.connections.noRole")}</option>
-                {connections.view?.connections.map(connection => (
-                  <option key={connection.id} value={connection.id}>{connection.name}</option>
-                ))}
-              </select>
+                options={[
+                  { value: "", label: t("translation.connections.noRole") },
+                  ...(connections.view?.connections ?? []).map(connection => ({
+                    value: connection.id,
+                    label: connection.name,
+                  })),
+                ]}
+                onChange={connection => void connections.setRole(role, connection || null)}
+              />
             </label>
           ))}
         </div>

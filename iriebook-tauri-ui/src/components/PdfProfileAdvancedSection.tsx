@@ -90,8 +90,7 @@ export function PdfProfileAdvancedSection({
             <Select
               id="pdf-profile-engine"
               value={customEngine ? CUSTOM_ENGINE : settings.pdf_engine}
-              onChange={(event) => {
-                const value = event.target.value;
+              onChange={(value) => {
                 if (value === CUSTOM_ENGINE) {
                   setCustomEngine(true);
                   return;
@@ -99,17 +98,12 @@ export function PdfProfileAdvancedSection({
                 setCustomEngine(false);
                 onChange(withRender(document, { pdf_engine: value }));
               }}
+              options={[
+                ...ENGINE_CHOICES.map((engine) => ({ value: engine, label: engine })),
+                { value: CUSTOM_ENGINE, label: t("pdfProfile.editor.advanced.engineCustom") },
+              ]}
               data-testid="pdf-profile-engine"
-            >
-              {ENGINE_CHOICES.map((engine) => (
-                <option key={engine} value={engine}>
-                  {engine}
-                </option>
-              ))}
-              <option value={CUSTOM_ENGINE}>
-                {t("pdfProfile.editor.advanced.engineCustom")}
-              </option>
-            </Select>
+            />
             {customEngine && (
               <Input
                 aria-label={t("pdfProfile.editor.advanced.engineCustom")}

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Checkbox } from "./ui/checkbox";
 import { Label } from "./ui/label";
+import { Select } from "./ui/select";
 import { Switch } from "./ui/switch";
 import { BookItem } from "./BookItem";
 import { AddBookButton } from "./AddBookButton";
@@ -116,14 +117,22 @@ export function BookList() {
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <select id="edition-filter" aria-label={t("books.filters.label")}
-                      className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
-                      value={filter} onChange={event => setFilter(event.target.value)}>
-                      <option value="all">{t("books.filters.all")}</option>
-                      <option value="originals">{t("books.filters.originals")}</option>
-                      <option value="translations">{t("books.filters.translations")}</option>
-                      {languages.map(language => <option key={language} value={`language:${language}`}>{t("books.filters.language", { language })}</option>)}
-                    </select>
+                    <Select
+                      id="edition-filter"
+                      aria-label={t("books.filters.label")}
+                      className="h-9 min-w-0 max-w-full"
+                      value={filter}
+                      onChange={setFilter}
+                      options={[
+                        { value: "all", label: t("books.filters.all") },
+                        { value: "originals", label: t("books.filters.originals") },
+                        { value: "translations", label: t("books.filters.translations") },
+                        ...languages.map(language => ({
+                          value: `language:${language}`,
+                          label: t("books.filters.language", { language }),
+                        })),
+                      ]}
+                    />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="max-w-64">
                     {t("books.filters.selectionNote")}

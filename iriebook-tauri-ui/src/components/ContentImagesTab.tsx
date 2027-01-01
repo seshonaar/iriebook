@@ -21,6 +21,7 @@ import { ImagePreviewDialog } from "./ImagePreviewDialog";
 import { PromptDialog } from "./PromptDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Select } from "./ui/select";
 
 const IMAGE_FILTER_EXTENSIONS = ["png", "jpg", "jpeg"];
 
@@ -370,27 +371,27 @@ export function ContentImagesTab() {
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex items-center gap-2 text-sm font-medium">
             <span className="whitespace-nowrap">{t("contentImages.book.label")}</span>
-            <select
+            <Select
               aria-label={t("contentImages.book.label")}
-              className="h-9 min-w-48 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-              value={activeBook && state.viewedBookIndex !== null ? state.viewedBookIndex : ""}
+              className="h-9 w-64"
+              value={activeBook && state.viewedBookIndex !== null ? String(state.viewedBookIndex) : ""}
               disabled={state.books.length === 0}
-              onChange={(event) => {
-                const value = event.target.value;
+              options={[
+                {
+                  value: "",
+                  label: state.books.length === 0
+                    ? t("contentImages.book.noBooks")
+                    : t("contentImages.book.choose"),
+                },
+                ...state.books.map((book, index) => ({
+                  value: String(index),
+                  label: book.display_name,
+                })),
+              ]}
+              onChange={(value) => {
                 dispatch(setViewedBook(value === "" ? null : Number(value)));
               }}
-            >
-              <option value="">
-                {state.books.length === 0
-                  ? t("contentImages.book.noBooks")
-                  : t("contentImages.book.choose")}
-              </option>
-              {state.books.map((book, index) => (
-                <option key={book.path} value={index}>
-                  {book.display_name}
-                </option>
-              ))}
-            </select>
+            />
           </label>
           <Button
             type="button"

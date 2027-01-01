@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type BookInfo, type EditionCreationResult } from "../bindings";
 import { Button } from "./ui/button";
+import { Select } from "./ui/select";
 
 export function CreateEditionForm({ books, preferredSourcePath, disabled = false, onCreated }: {
   books: BookInfo[]; preferredSourcePath?: string; disabled?: boolean; onCreated: (result: EditionCreationResult) => void;
@@ -48,17 +49,23 @@ export function CreateEditionForm({ books, preferredSourcePath, disabled = false
     } catch (error) { if (mounted.current) setError(String(error)); }
     finally { if (mounted.current) setBusy(false); }
   }}>
-    <label htmlFor={`${id}-book`} className="block max-w-md text-sm font-medium">
+    <label htmlFor={`${id}-book`} className="block max-w-md space-y-1 text-sm font-medium">
       {t("books.edition.source")}
-      <select id={`${id}-book`} className="mt-1 w-full rounded border bg-background p-2" required
-        disabled={busy || disabled} value={source?.path ?? ""} onChange={event => {
-          setSourcePath(event.target.value);
+      <Select
+        id={`${id}-book`}
+        aria-label={t("books.edition.source")}
+        disabled={busy || disabled}
+        value={source?.path ?? ""}
+        options={[
+          { value: "", label: t("books.edition.chooseSource") },
+          ...sources.map(book => ({ value: book.path, label: book.display_name })),
+        ]}
+        onChange={value => {
+          setSourcePath(value);
           setSourceLanguageOverride(null);
           setError(null);
-        }}>
-        <option value="">{t("books.edition.chooseSource")}</option>
-        {sources.map(book => <option key={book.path} value={book.path}>{book.display_name}</option>)}
-      </select>
+        }}
+      />
     </label>
     {source && <p className="text-sm text-muted-foreground">{t("books.edition.description", { name: source.display_name })}</p>}
     <fieldset disabled={busy || disabled || !source} className="grid max-w-3xl gap-3 sm:grid-cols-2">

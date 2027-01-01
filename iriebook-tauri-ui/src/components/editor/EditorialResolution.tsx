@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
+import { Select } from "../ui/select";
 import type { EditorChapter, EditorChapterInput, EditorReviewChapter, EditorWorkspace } from "../../bindings";
 import { MarkdownEditor } from "./MarkdownEditor";
 
@@ -66,17 +67,23 @@ function ResolutionChapter({ observed, local, index, onChoice }: {
     </>}
     <h5>{t("editor.resolution.observed")}</h5><pre className="whitespace-pre-wrap">{observed.saved_text}</pre>
     <label>{t("editor.resolution.choice")}
-      <select value={choice} onChange={event => {
-        const value = event.target.value;
-        setChoice(value);
-        onChoice(value === "local" ? local?.text : value === "captured" ? local?.saved_text : value === "observed" ? observed.saved_text : value === "manual" ? manual : undefined);
-      }}>
-        <option value="">{t("editor.resolution.choose")}</option>
-        {local && <option value="local">{t("editor.resolution.local")}</option>}
-        {local && <option value="captured">{t("editor.resolution.captured")}</option>}
-        <option value="observed">{t("editor.resolution.observed")}</option>
-        <option value="manual">{t("editor.resolution.manual")}</option>
-      </select>
+      <Select
+        aria-label={t("editor.resolution.choice")}
+        value={choice}
+        options={[
+          { value: "", label: t("editor.resolution.choose") },
+          ...(local ? [
+            { value: "local", label: t("editor.resolution.local") },
+            { value: "captured", label: t("editor.resolution.captured") },
+          ] : []),
+          { value: "observed", label: t("editor.resolution.observed") },
+          { value: "manual", label: t("editor.resolution.manual") },
+        ]}
+        onChange={value => {
+          setChoice(value);
+          onChoice(value === "local" ? local?.text : value === "captured" ? local?.saved_text : value === "observed" ? observed.saved_text : value === "manual" ? manual : undefined);
+        }}
+      />
     </label>
     {choice === "manual" && <MarkdownEditor documentKey={`resolution:${observed.id}`} initialText={manual}
       label={t("editor.resolution.manualText")} onChange={text => { setManual(text); onChoice(text); }} />}

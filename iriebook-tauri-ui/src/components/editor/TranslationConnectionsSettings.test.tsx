@@ -231,7 +231,8 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
     render(<TranslationConnectionsSettings />);
     await screen.findByLabelText("translation.connections.name");
 
-    await user.selectOptions(screen.getByLabelText("translation.connections.kindLabel"), "open_code_go");
+    await user.click(screen.getByRole("combobox", { name: "translation.connections.kindLabel" }));
+    await user.click(screen.getByRole("option", { name: "translation.connections.kind.open_code_go" }));
     await user.type(screen.getByLabelText("translation.connections.name"), "Go");
     const apiKey = screen.getByLabelText("translation.connections.apiKey");
     expect(apiKey).toHaveAttribute("type", "password");
@@ -247,20 +248,15 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
         }),
       ),
     );
+    await user.click(screen.getByRole("combobox", { name: "translation.connections.availableModels" }));
     await user.type(
-      screen.getByLabelText("translation.connections.filterModels"),
+      screen.getByRole("combobox", { name: "translation.connections.filterModels" }),
       "glm",
     );
-    const modelOptions = screen
-      .getByLabelText("translation.connections.availableModels")
-      .querySelectorAll("option");
-    expect(Array.from(modelOptions).some(option => option.value === "glm-5.3")).toBe(true);
-    expect(Array.from(modelOptions).some(option => option.value === "deepseek-v4.1-flash")).toBe(false);
+    expect(screen.getByRole("option", { name: /glm-5\.3/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /deepseek-v4\.1-flash/ })).not.toBeInTheDocument();
 
-    await user.selectOptions(
-      screen.getByLabelText("translation.connections.availableModels"),
-      "glm-5.3",
-    );
+    await user.click(screen.getByRole("option", { name: /glm-5\.3/ }));
     expect(screen.getByLabelText("translation.connections.model")).toHaveValue("glm-5.3");
     expect(screen.getByLabelText("translation.connections.contextWindow")).toHaveValue(1000000);
 

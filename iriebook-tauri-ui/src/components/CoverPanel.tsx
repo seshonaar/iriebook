@@ -5,6 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { commands, type CoverArtworkFileView, type CoverArtworkSlot, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
+import { Select } from "./ui/select";
 import { ImagePreviewDialog } from "./ImagePreviewDialog";
 import { CoverVariablesSection } from "./CoverVariablesSection";
 import { useCoverVariables } from "../hooks/useCoverVariables";
@@ -531,18 +532,18 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span>{t("cover.design.label")}</span>
-            <select
-              className="w-full min-w-56 rounded-md border bg-background px-2 py-1"
+            <Select
+              aria-label={t("cover.design.label")}
+              className="w-full min-w-56"
               data-testid="cover-design-select"
               value={panel?.design?.name ?? ""}
               disabled={busy !== null}
-              onChange={(event) => void associateDesign(event.target.value)}
-            >
-              <option value="">{t("cover.design.none")}</option>
-              {designs.map((design) => (
-                <option key={design.name} value={design.name}>{design.name}</option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: t("cover.design.none") },
+                ...designs.map((design) => ({ value: design.name, label: design.name })),
+              ]}
+              onChange={(value) => void associateDesign(value)}
+            />
           </label>
           {panel?.design && (
             <Button
@@ -639,12 +640,19 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
 
       <label className="block space-y-1 text-sm">
         <span>{t("cover.output.label")}</span>
-        <select
-          className="w-full rounded-md border bg-background px-2 py-1"
+        <Select
+          aria-label={t("cover.output.label")}
           value={profile ?? ""}
           disabled={busy !== null}
-          onChange={(event) => {
-            const selected = profiles.find((item) => item.profile === event.target.value);
+          options={[
+            { value: "", label: t("cover.output.ebook") },
+            ...profiles.map(({ profile, label, width, height }) => ({
+              value: profile,
+              label: `${label} — ${width} × ${height}`,
+            })),
+          ]}
+          onChange={(value) => {
+            const selected = profiles.find((item) => item.profile === value);
             setError(null);
             setForm(emptyForm);
             setDetectedPageCount(null);
@@ -652,12 +660,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             setPanel(null);
             setProfile(selected?.profile ?? null);
           }}
-        >
-          <option value="">{t("cover.output.ebook")}</option>
-          {profiles.map(({ profile, label, width, height }) => (
-            <option key={profile} value={profile}>{label} — {width} × {height}</option>
-          ))}
-        </select>
+        />
       </label>
 
       {profile && <section className="space-y-3" data-testid="cover-print-setup">
@@ -677,14 +680,15 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("cover.setup.binding")}</span>
-            <select
-              className="w-full rounded-md border bg-background px-2 py-1"
+            <Select
+              aria-label={t("cover.setup.binding")}
               data-testid="cover-binding"
               value={form.binding}
-              onChange={(event) => update("binding", event.target.value)}
-            >
-              <option value="perfect_bound">{t("cover.binding.perfectBound")}</option>
-            </select>
+              options={[
+                { value: "perfect_bound", label: t("cover.binding.perfectBound") },
+              ]}
+              onChange={(value) => update("binding", value)}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("cover.setup.bleed")}</span>
@@ -721,16 +725,17 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("cover.setup.spineMode")}</span>
-            <select
-              className="w-full rounded-md border bg-background px-2 py-1"
+            <Select
+              aria-label={t("cover.setup.spineMode")}
               data-testid="cover-spine-mode"
               value={form.spineMode}
-              onChange={(event) => update("spineMode", event.target.value)}
-            >
-              <option value="given">{t("cover.spine.given")}</option>
-              <option value="per_page">{t("cover.spine.perPage")}</option>
-              <option value="leaf_caliper">{t("cover.spine.leafCaliper")}</option>
-            </select>
+              options={[
+                { value: "given", label: t("cover.spine.given") },
+                { value: "per_page", label: t("cover.spine.perPage") },
+                { value: "leaf_caliper", label: t("cover.spine.leafCaliper") },
+              ]}
+              onChange={(value) => update("spineMode", value)}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("cover.setup.spineWidth")}</span>

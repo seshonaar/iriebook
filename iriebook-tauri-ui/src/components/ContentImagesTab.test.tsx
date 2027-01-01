@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../test/select";
 import { toast } from "sonner";
 import type { BookInfo, ContentImageRow } from "../bindings";
 import { commands } from "../bindings";
@@ -151,12 +153,14 @@ describe("ContentImagesTab", () => {
     );
 
     const picker = screen.getByRole("combobox", { name: "contentImages.book.label" });
-    expect(picker).toHaveValue("0");
-    expect(within(picker).getAllByRole("option").map((option) => option.textContent)).toEqual([
+    expect(picker).toHaveTextContent("Alpha");
+    await userEvent.click(picker);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       "contentImages.book.choose",
       "Alpha",
       "Beta",
     ]);
+    await userEvent.keyboard("{Escape}");
   });
 
   it("syncs the book selector with the shared active book", async () => {
@@ -164,10 +168,10 @@ describe("ContentImagesTab", () => {
     await screen.findByTestId("content-images-list");
 
     const picker = screen.getByRole("combobox", { name: "contentImages.book.label" });
-    fireEvent.change(picker, { target: { value: "1" } });
+    await chooseOption(picker, "Beta");
     expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: 1 });
 
-    fireEvent.change(picker, { target: { value: "" } });
+    await chooseOption(picker, "contentImages.book.choose");
     expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: null });
   });
 
@@ -237,7 +241,9 @@ describe("ContentImagesTab", () => {
     expect(screen.getByTestId("content-images-empty")).toHaveTextContent(
       "contentImages.emptyChooseBook"
     );
-    expect(screen.getByRole("combobox", { name: "contentImages.book.label" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "contentImages.book.label" })).toHaveTextContent(
+      "contentImages.book.choose"
+    );
     expect(mockedCommands.contentImagesState).not.toHaveBeenCalled();
   });
 
@@ -631,19 +637,15 @@ describe("ContentImagesTab", () => {
       target: { value: "2in" },
     });
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    expect(screen.getByTestId("content-image-page-container")).toHaveValue("full-page");
-    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
+    expect(screen.getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
+    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
     expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByTestId("content-image-page-container"), {
-      target: { value: "printable-area" },
-    });
+    await chooseOption(screen.getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerPrintable");
     expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
     fireEvent.click(screen.getByTestId("content-image-anchor-top-left"));
     expect(screen.getByTestId("content-image-anchor-top-left")).toBeChecked();
-    expect(screen.getByTestId("content-image-placement")).toHaveValue("none");
-    fireEvent.change(screen.getByTestId("content-image-placement"), {
-      target: { value: "after-dedication" },
-    });
+    expect(screen.getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementNone");
+    await chooseOption(screen.getByTestId("content-image-placement"), "contentImages.attributesDialog.placementAfterDedication");
     expect(screen.getByTestId("content-image-placement-auto-note")).toHaveTextContent(
       "contentImages.autoPlacedNote"
     );
@@ -695,18 +697,18 @@ describe("ContentImagesTab", () => {
     fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
     await screen.findByTestId("content-image-attributes-dialog");
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    fireEvent.change(screen.getByTestId("content-image-placement"), {
-      target: { value: "before-chapter" },
-    });
+    await chooseOption(screen.getByTestId("content-image-placement"), "contentImages.attributesDialog.placementBeforeChapter");
 
     const chapterSelect = screen.getByTestId("content-image-placement-chapter");
-    expect(chapterSelect).toHaveValue("1");
-    expect(
-      within(chapterSelect)
-        .getAllByRole("option")
-        .map((option) => option.textContent)
-    ).toEqual(["1. Prologue", "2. Chapter One"]);
-    fireEvent.change(chapterSelect, { target: { value: "2" } });
+    expect(chapterSelect).toHaveTextContent("1. Prologue");
+    await userEvent.click(chapterSelect);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "1. Prologue",
+      "2. Chapter One",
+    ]);
+    await userEvent.keyboard("{Escape}");
+    await chooseOption(chapterSelect, "2. Chapter One");
+    expect(chapterSelect).toHaveTextContent("2. Chapter One");
     expect(screen.getByTestId("content-image-placement-auto-note")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
@@ -758,11 +760,11 @@ describe("ContentImagesTab", () => {
 
     fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
     await screen.findByTestId("content-image-attributes-dialog");
-    expect(screen.getByTestId("content-image-placement")).toHaveValue("after-dedication");
+    expect(screen.getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementAfterDedication");
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
     expect(screen.queryByTestId("content-image-placement")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    expect(screen.getByTestId("content-image-placement")).toHaveValue("none");
+    expect(screen.getByTestId("content-image-placement")).toHaveTextContent("contentImages.attributesDialog.placementNone");
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
@@ -836,9 +838,9 @@ describe("ContentImagesTab", () => {
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
     expect(screen.queryByTestId("content-image-anchor-top-left")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    expect(screen.getByTestId("content-image-page-container")).toHaveValue("full-page");
+    expect(screen.getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
     expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
-    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
+    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
@@ -891,33 +893,30 @@ describe("ContentImagesTab", () => {
     await screen.findByTestId("content-image-attributes-dialog");
     expect(screen.queryByTestId("content-image-page-container")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    expect(screen.getByTestId("content-image-page-container")).toHaveValue("full-page");
+    expect(screen.getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
     expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
-    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
-    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent(
-      "contentImages.attributesDialog.pageFillCrop"
-    );
-    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent(
-      "contentImages.attributesDialog.pageFillFit"
-    );
+    const fill = screen.getByTestId("content-image-page-fill");
+    expect(fill).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
+    await userEvent.click(fill);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "contentImages.attributesDialog.pageFillCrop",
+      "contentImages.attributesDialog.pageFillFit",
+    ]);
+    await userEvent.keyboard("{Escape}");
     expect(screen.getByTestId("content-image-attributes-dialog")).toHaveTextContent(
       "contentImages.attributesDialog.fullPageHint"
     );
 
-    fireEvent.change(screen.getByTestId("content-image-page-container"), {
-      target: { value: "printable-area" },
-    });
-    expect(screen.getByTestId("content-image-page-container")).toHaveValue("printable-area");
+    await chooseOption(screen.getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerPrintable");
+    expect(screen.getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerPrintable");
     expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
     expect(screen.queryByTestId("content-image-page-fill")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("content-image-anchor-top-left"));
     expect(screen.getByTestId("content-image-anchor-top-left")).toBeChecked();
 
-    fireEvent.change(screen.getByTestId("content-image-page-container"), {
-      target: { value: "full-page" },
-    });
+    await chooseOption(screen.getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerFull");
     expect(screen.queryByTestId("content-image-anchor-top-left")).not.toBeInTheDocument();
-    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
+    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
     await waitFor(() =>
@@ -948,19 +947,15 @@ describe("ContentImagesTab", () => {
     fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
     await screen.findByTestId("content-image-attributes-dialog");
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    expect(screen.getByTestId("content-image-page-container")).toHaveValue("full-page");
-    fireEvent.change(screen.getByTestId("content-image-page-fill"), {
-      target: { value: "fit" },
-    });
+    expect(screen.getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
+    await chooseOption(screen.getByTestId("content-image-page-fill"), "contentImages.attributesDialog.pageFillFit");
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
     expect(screen.queryByTestId("content-image-page-container")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    expect(screen.getByTestId("content-image-page-container")).toHaveValue("full-page");
+    expect(screen.getByTestId("content-image-page-container")).toHaveTextContent("contentImages.attributesDialog.pageContainerFull");
     expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
-    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
-    fireEvent.change(screen.getByTestId("content-image-page-fill"), {
-      target: { value: "fit" },
-    });
+    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent("contentImages.attributesDialog.pageFillCrop");
+    await chooseOption(screen.getByTestId("content-image-page-fill"), "contentImages.attributesDialog.pageFillFit");
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
     await waitFor(() =>
@@ -996,9 +991,7 @@ describe("ContentImagesTab", () => {
       target: { value: "wide" },
     });
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
-    fireEvent.change(screen.getByTestId("content-image-page-container"), {
-      target: { value: "printable-area" },
-    });
+    await chooseOption(screen.getByTestId("content-image-page-container"), "contentImages.attributesDialog.pageContainerPrintable");
     fireEvent.click(screen.getByTestId("content-image-anchor-bottom-right"));
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 

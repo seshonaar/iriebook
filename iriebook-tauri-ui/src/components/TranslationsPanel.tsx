@@ -7,6 +7,7 @@ import { EditionEditor, type EditionEditorActions } from "./editor/EditionEditor
 import { TranslationSettingsDialog, type TranslationSettingsTab } from "./editor/TranslationSettingsDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Select } from "./ui/select";
 import { toast } from "sonner";
 import { CreateEditionForm } from "./CreateEditionForm";
 
@@ -49,16 +50,23 @@ export function TranslationsPanel() {
         <section aria-label={t("editor.activeBook")} className="flex min-w-0 flex-wrap items-center gap-2">
           <label className="flex min-w-0 items-center gap-2 text-sm font-medium">
             <span className="whitespace-nowrap">{t("editor.activeBook")}</span>
-            <select
+            <Select
               aria-label={t("editor.activeBook")}
-              className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm text-foreground sm:w-64"
-              value={activeEdition ? state.viewedBookIndex ?? "" : ""}
+              className="h-9 min-w-0 max-w-full sm:w-64"
+              value={activeEdition && state.viewedBookIndex !== null ? String(state.viewedBookIndex) : ""}
               disabled={editions.length === 0}
-              onChange={event => dispatch(setViewedBook(event.target.value === "" ? null : Number(event.target.value)))}
-            >
-              <option value="">{editions.length === 0 ? t("editor.noEditions") : t("editor.chooseBook")}</option>
-              {editions.map(({ book, index }) => <option key={book.path} value={index}>{book.display_name}</option>)}
-            </select>
+              options={[
+                {
+                  value: "",
+                  label: editions.length === 0 ? t("editor.noEditions") : t("editor.chooseBook"),
+                },
+                ...editions.map(({ book, index }) => ({
+                  value: String(index),
+                  label: book.display_name,
+                })),
+              ]}
+              onChange={value => dispatch(setViewedBook(value === "" ? null : Number(value)))}
+            />
           </label>
           {activeEdition?.identity?.type === "translation" && (
             <>

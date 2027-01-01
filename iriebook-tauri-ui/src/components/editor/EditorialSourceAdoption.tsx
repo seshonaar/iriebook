@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
+import { Select } from "../ui/select";
 import type { EditorAssignment, EditorWorkspace } from "../../bindings";
 import { useEditorialSourceReview } from "../../hooks/useEditorialSourceReview";
 
@@ -51,17 +52,24 @@ export function EditorialSourceAdoption({ workspace, disabled, adopt, libraryPat
           {section.uncertain && <p>{t("editor.structure.uncertain")}</p>}
           {section.new_section && <p>{t("editor.structure.newHint")}</p>}
           <label>{t("editor.structure.assignment")}
-            <select data-testid={`editor-source-assignment-${section.index}`} value={choices[section.index] ?? ""} disabled={locked}
-              onChange={event => {
-                setChoices(previous => ({ ...previous, [section.index]: event.target.value }));
+            <Select
+              aria-label={t("editor.structure.assignment")}
+              data-testid={`editor-source-assignment-${section.index}`}
+              value={choices[section.index] ?? ""}
+              disabled={locked}
+              options={[
+                { value: "", label: t("editor.resolution.choose") },
+                { value: "new", label: t("editor.structure.createEmpty") },
+                ...source.preview!.previous.map(previous => ({
+                  value: previous.id,
+                  label: `${t(workspace.chapters.find(chapter => chapter.id === previous.id)?.retained ? "editor.structure.restore" : "editor.structure.reuse")} — ${previous.id}`,
+                })),
+              ]}
+              onChange={value => {
+                setChoices(previous => ({ ...previous, [section.index]: value }));
                 setConfirmed(false); source.invalidate();
-              }}>
-              <option value="">{t("editor.resolution.choose")}</option>
-              <option value="new">{t("editor.structure.createEmpty")}</option>
-              {source.preview!.previous.map(previous => <option key={previous.id} value={previous.id}>
-                {t(workspace.chapters.find(chapter => chapter.id === previous.id)?.retained ? "editor.structure.restore" : "editor.structure.reuse")} — {previous.id}
-              </option>)}
-            </select>
+              }}
+            />
           </label>
         </li>)}</ol>
         <Button type="submit" disabled={locked}>{t("editor.structure.plan")}</Button>

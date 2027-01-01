@@ -7,6 +7,8 @@ import { useAppContext, type AppState } from "../contexts/AppContext";
 import { TranslationsPanel } from "./TranslationsPanel";
 import { BookList } from "./BookList";
 import { BuildReportProvider } from "../contexts/BuildReportContext";
+import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../test/select";
 
 vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
 
@@ -28,8 +30,9 @@ describe("Translations active-book presentation", () => {
     vi.mocked(commands.createTranslationEdition).mockResolvedValue({ status: "ok", data: { books, created_path: edition.path } });
     render(<TranslationsPanel />);
 
-    fireEvent.click(screen.getByRole("button", { name: "books.edition.create" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "books.edition.source" }), { target: { value: other.path } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "books.edition.create" }));
+    await chooseOption(screen.getByRole("combobox", { name: "books.edition.source" }), "Other", user);
     expect(screen.getByLabelText("books.edition.sourceLanguage")).toHaveValue("fr");
     for (const [field, value] of [["name", "English"], ["targetLanguage", "en"]]) {
       fireEvent.change(screen.getByLabelText(`books.edition.${field}`), { target: { value } });
@@ -49,16 +52,18 @@ describe("Translations active-book presentation", () => {
     expect(screen.queryByRole("button", { name: "books.edition.create" })).not.toBeInTheDocument();
   });
 
-  it("dispatches shared active-book selection without changing processing checkboxes", () => {
+  it("dispatches shared active-book selection without changing processing checkboxes", async () => {
     const dispatch = vi.fn();
     vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 0, activeTab: "translations" } as AppState, dispatch });
+    const user = userEvent.setup();
     render(<TranslationsPanel />);
     const picker = screen.getByRole("combobox", { name: "editor.activeBook" });
-    expect(within(picker).queryByRole("option", { name: "Original" })).not.toBeInTheDocument();
-    expect(within(picker).getByRole("option", { name: "English" })).toBeInTheDocument();
+    await user.click(picker);
+    expect(screen.queryByRole("option", { name: "Original" })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "English" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "English" })).not.toBeInTheDocument();
     expect(screen.queryByText("editor.chooseEdition")).not.toBeInTheDocument();
-    fireEvent.change(picker, { target: { value: "1" } });
+    await user.click(screen.getByRole("option", { name: "English" }));
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: 1 });
     expect(edition.selected).toBe(false);

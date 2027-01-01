@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../../test/select";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 import type { EditorWorkspace } from "../../bindings";
@@ -15,32 +17,34 @@ export function reviewedWorkspace(): EditorWorkspace {
 }
 
 describe("explicit ordered translation resolution", () => {
-  it("shows all competing evidence without choosing a default", () => {
+  it("shows all competing evidence without choosing a default", async () => {
     const resolve = vi.fn();
     render(<EditorialResolution workspace={reviewedWorkspace()} disabled={false} resolve={resolve} />);
     expect(screen.getByText("Full external wording")).toBeInTheDocument();
     expect(screen.getByText("Captured one")).toBeInTheDocument();
     expect(screen.getByText("Observed one")).toBeInTheDocument();
     expect(screen.getByText("Local one")).toBeInTheDocument();
-    expect(screen.getAllByRole("combobox").every(select => (select as HTMLSelectElement).value === "")).toBe(true);
+    for (const select of screen.getAllByRole("combobox")) {
+      expect(select).toHaveTextContent("editor.resolution.choose");
+    }
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     expect(resolve).toHaveBeenCalledWith("review-revision", "review", []);
   });
 
-  it("submits explicit choices in observed publication order, preserving exact CR bytes", () => {
+  it("submits explicit choices in observed publication order, preserving exact CR bytes", async () => {
     const resolve = vi.fn();
     render(<EditorialResolution workspace={reviewedWorkspace()} disabled={false} resolve={resolve} />);
     const selects = screen.getAllByRole("combobox");
-    fireEvent.change(selects[0], { target: { value: "observed" } });
-    fireEvent.change(selects[1], { target: { value: "local" } });
+    await chooseOption(selects[0], "editor.resolution.observed");
+    await chooseOption(selects[1], "editor.resolution.local");
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     expect(resolve).toHaveBeenCalledWith("review-revision", "review", [{ id: "two", text: "Observed two" }, { id: "one", text: "Local one\r\n" }]);
   });
 
-  it("allows an explicitly empty manual assignment and disables publication while input is unsettled", () => {
+  it("allows an explicitly empty manual assignment and disables publication while input is unsettled", async () => {
     const resolve = vi.fn();
     const { rerender } = render(<EditorialResolution workspace={reviewedWorkspace()} disabled={false} resolve={resolve} />);
-    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "manual" } });
+    await chooseOption(screen.getAllByRole("combobox")[0], "editor.resolution.manual");
     expect(screen.getByRole("textbox", { name: "editor.resolution.manualText" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     expect(resolve).toHaveBeenCalledWith("review-revision", "review", [{ id: "two", text: "" }]);
@@ -48,10 +52,10 @@ describe("explicit ordered translation resolution", () => {
     expect(screen.getByRole("button", { name: "editor.resolution.publish" })).toBeDisabled();
   });
 
-  it("submits manually assigned external Markdown without normalizing mixed line endings", () => {
+  it("submits manually assigned external Markdown without normalizing mixed line endings", async () => {
     const resolve = vi.fn();
     render(<EditorialResolution workspace={reviewedWorkspace()} disabled={false} resolve={resolve} />);
-    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "manual" } });
+    await chooseOption(screen.getAllByRole("combobox")[0], "editor.resolution.manual");
     const widget = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.resolution.manualText" }))!;
     const text = "## External\r\nExact 🦇\r\n\n[ref]: chapter.md\r\n";
     act(() => widget.dispatch({ changes: { from: 0, insert: text } }));
@@ -59,13 +63,18 @@ describe("explicit ordered translation resolution", () => {
     expect(resolve).toHaveBeenCalledWith("review-revision", "review", [{ id: "two", text }]);
   });
 
-  it("shows checkpoint-only evidence and does not guess local correspondence for a new observed identity", () => {
+  it("shows checkpoint-only evidence and does not guess local correspondence for a new observed identity", async () => {
     const workspace = reviewedWorkspace();
     workspace.review!.observed_chapters = [{ ...workspace.review!.observed_chapters[0], id: "new-identity" }];
+    const user = userEvent.setup();
     render(<EditorialResolution workspace={workspace} disabled={false} resolve={vi.fn()} />);
     expect(screen.getByText("Local one")).toBeInTheDocument();
     expect(screen.getByText("Captured two")).toBeInTheDocument();
+    const trigger = screen.getByRole("combobox");
+    expect(trigger).toHaveTextContent("editor.resolution.choose");
+    await user.click(trigger);
     expect(screen.queryByRole("option", { name: "editor.resolution.local" })).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toHaveValue("");
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveTextContent("editor.resolution.choose");
   });
 });
